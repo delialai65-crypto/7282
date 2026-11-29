@@ -1,0 +1,4099 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>APEX VANGUARD：星際先鋒 3D — 5v5 戰術對戰旗艦版</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=Noto+Sans+TC:wght@400;500;700;900&family=Orbitron:wght@600;800;900&display=swap');
+
+    :root {
+      --bg-obsidian: #050811;
+      --cyber-cyan: #00f0ff;
+      --plasma-purple: #a855f7;
+      --royal-gold: #fbbf24;
+      --blue-team: #38bdf8;
+      --red-team: #f43f5e;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-obsidian);
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      color: #f8fafc;
+    }
+
+    .font-orbitron {
+      font-family: 'Orbitron', 'Noto Sans TC', sans-serif;
+    }
+
+    /* 單一全螢幕共用 WebGL 画布 */
+    #gameCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      display: block;
+    }
+
+    /* 戰術毛玻璃面板 */
+    .glass-panel {
+      background: linear-gradient(145deg, rgba(10, 16, 32, 0.84), rgba(5, 8, 17, 0.92));
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(0, 240, 255, 0.25);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .glass-card {
+      background: linear-gradient(160deg, rgba(18, 28, 54, 0.74), rgba(9, 14, 28, 0.88));
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .glass-card:hover {
+      border-color: rgba(0, 240, 255, 0.65);
+      transform: translateY(-2px);
+      box-shadow: 0 10px 28px rgba(0, 240, 255, 0.18);
+    }
+
+    .vip-border {
+      border-color: rgba(251, 191, 36, 0.75) !important;
+      box-shadow: 0 0 28px rgba(251, 191, 36, 0.28), inset 0 0 14px rgba(251, 191, 36, 0.15) !important;
+    }
+
+    @keyframes launchPulse {
+      0%, 100% { box-shadow: 0 0 20px rgba(0, 240, 255, 0.45), 0 0 40px rgba(168, 85, 247, 0.25); }
+      50% { box-shadow: 0 0 36px rgba(0, 240, 255, 0.9), 0 0 65px rgba(168, 85, 247, 0.6); }
+    }
+
+    .btn-launch {
+      background: linear-gradient(135deg, #00f0ff 0%, #3b82f6 50%, #a855f7 100%);
+      animation: launchPulse 2.2s infinite ease-in-out;
+      transition: transform 0.18s ease, filter 0.18s ease;
+    }
+    .btn-launch:hover {
+      transform: scale(1.025);
+      filter: brightness(1.12);
+    }
+    .btn-launch:active {
+      transform: scale(0.98);
+    }
+
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.45);
+      border-radius: 999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(0, 240, 255, 0.4);
+      border-radius: 999px;
+    }
+
+    @keyframes dmgFloat {
+      0% { opacity: 1; transform: translate(-50%, -50%) scale(0.75); }
+      25% { opacity: 1; transform: translate(-50%, -95%) scale(1.18); }
+      100% { opacity: 0; transform: translate(-50%, -175%) scale(0.9); }
+    }
+    .damage-popup {
+      position: fixed;
+      pointer-events: none;
+      font-family: 'Orbitron', sans-serif;
+      font-weight: 900;
+      text-shadow: 0 2px 8px rgba(0,0,0,0.95);
+      animation: dmgFloat 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      z-index: 45;
+    }
+
+    @keyframes hurtFlash {
+      0% { opacity: 0.75; }
+      100% { opacity: 0; }
+    }
+    .hurt-overlay {
+      background: radial-gradient(circle, transparent 50%, rgba(244, 63, 94, 0.72) 100%);
+      animation: hurtFlash 0.4s ease-out forwards;
+    }
+
+    @keyframes toastIn {
+      0% { opacity: 0; transform: translateY(-14px) scale(0.95); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .toast-item {
+      animation: toastIn 0.24s ease-out forwards;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 單一全螢幕共用 Three.js WebGL 畫布 -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- 全局 Toast 通知 -->
+  <div id="toast-container" class="fixed top-20 right-5 z-[110] flex flex-col gap-2 pointer-events-none max-w-sm"></div>
+
+  <!-- ===================================================================== -->
+  <!-- 一、超豪華 3D 遊戲大廳 UI (LOBBY LAYER)                                 -->
+  <!-- ===================================================================== -->
+  <div id="lobby-layer" class="fixed inset-0 z-20 flex flex-col justify-between pointer-events-none">
+    
+    <!-- 頂部導覽列 -->
+    <header class="w-full px-4 lg:px-6 pt-3 pb-2 pointer-events-auto">
+      <div class="glass-panel rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        
+        <!-- 品牌 Logo -->
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-400 via-blue-600 to-purple-600 flex items-center justify-center shadow-lg shadow-cyan-500/30">
+            <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="font-orbitron font-black text-base lg:text-lg tracking-wider bg-gradient-to-r from-cyan-300 via-white to-purple-300 bg-clip-text text-transparent">
+                APEX VANGUARD
+              </span>
+              <span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-rose-500/25 border border-rose-400/50 text-rose-200">
+                5v5 戰術對戰版
+              </span>
+            </div>
+            <p class="text-[11px] text-slate-400 hidden sm:block">星際先鋒 3D • 拖曳畫面可 360° 檢視全息武裝</p>
+          </div>
+        </div>
+
+        <!-- 中央分頁選單 -->
+        <nav class="flex items-center gap-1.5 overflow-x-auto custom-scroll py-1 max-w-full">
+          <button onclick="switchLobbyTab('home')" data-tab="home" class="nav-tab-btn px-3 py-1.5 rounded-xl text-xs lg:text-sm font-bold transition flex items-center gap-1.5 whitespace-nowrap bg-cyan-500/25 text-cyan-300 border border-cyan-400/60">
+            <span>⚔️</span> 對戰大廳
+          </button>
+          <button onclick="switchLobbyTab('armory')" data-tab="armory" class="nav-tab-btn px-3 py-1.5 rounded-xl text-xs lg:text-sm font-bold transition flex items-center gap-1.5 whitespace-nowrap text-slate-300 hover:bg-white/10 border border-transparent">
+            <span>🔫</span> 軍火商店
+          </button>
+          <button onclick="switchLobbyTab('missions')" data-tab="missions" class="nav-tab-btn px-3 py-1.5 rounded-xl text-xs lg:text-sm font-bold transition flex items-center gap-1.5 whitespace-nowrap text-slate-300 hover:bg-white/10 border border-transparent relative">
+            <span>📋</span> 任務中心
+            <span id="mission-badge" class="hidden w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
+          </button>
+          <button onclick="switchLobbyTab('season')" data-tab="season" class="nav-tab-btn px-3 py-1.5 rounded-xl text-xs lg:text-sm font-bold transition flex items-center gap-1.5 whitespace-nowrap text-slate-300 hover:bg-white/10 border border-transparent">
+            <span>🏆</span> 賽季通行證
+          </button>
+          <button onclick="switchLobbyTab('event')" data-tab="event" class="nav-tab-btn px-3 py-1.5 rounded-xl text-xs lg:text-sm font-bold transition flex items-center gap-1.5 whitespace-nowrap text-slate-300 hover:bg-white/10 border border-transparent">
+            <span>🌌</span> 限時活動 & 商店
+          </button>
+          <button onclick="switchLobbyTab('vip')" data-tab="vip" class="nav-tab-btn px-3 py-1.5 rounded-xl text-xs lg:text-sm font-bold transition flex items-center gap-1.5 whitespace-nowrap text-amber-300 hover:bg-amber-500/15 border border-amber-400/30">
+            <span>👑</span> VIP 會員中心
+          </button>
+          <button onclick="switchLobbyTab('profile')" data-tab="profile" class="nav-tab-btn px-3 py-1.5 rounded-xl text-xs lg:text-sm font-bold transition flex items-center gap-1.5 whitespace-nowrap text-slate-300 hover:bg-white/10 border border-transparent">
+            <span>📊</span> 戰績與設定
+          </button>
+        </nav>
+
+        <!-- 右側資源欄與帳號 -->
+        <div class="flex items-center gap-2.5">
+          <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-900/90 border border-amber-500/30" title="星際金幣">
+            <span class="text-amber-400 text-sm">🪙</span>
+            <span id="ui-credits" class="font-orbitron font-bold text-xs lg:text-sm text-amber-200">0</span>
+          </div>
+          <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-900/90 border border-cyan-500/40" title="星鑽">
+            <span class="text-cyan-400 text-sm">💎</span>
+            <span id="ui-gems" class="font-orbitron font-bold text-xs lg:text-sm text-cyan-200">0</span>
+            <button onclick="switchLobbyTab('vip')" class="ml-1 w-5 h-5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs flex items-center justify-center transition">+</button>
+          </div>
+          <div class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-900/90 border border-purple-500/40" title="星核徽章">
+            <span class="text-purple-400 text-sm">⚛️</span>
+            <span id="ui-tokens" class="font-orbitron font-bold text-xs lg:text-sm text-purple-200">0</span>
+          </div>
+
+          <div class="flex items-center gap-2 pl-2 border-l border-slate-700/70">
+            <div onclick="switchLobbyTab('profile')" class="cursor-pointer flex items-center gap-2 hover:opacity-90">
+              <div id="ui-avatar" class="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-500 to-purple-600 flex items-center justify-center text-lg shadow-md border border-white/20">
+                🧑‍🚀
+              </div>
+              <div class="hidden md:block text-left">
+                <div class="flex items-center gap-1.5">
+                  <span id="ui-nickname" class="text-xs font-bold text-white">訪客先鋒</span>
+                  <span id="ui-vip-badge" class="px-1.5 py-0.2 text-[10px] font-black rounded bg-slate-700 text-slate-300">FREE</span>
+                </div>
+                <div class="flex items-center gap-1.5 mt-0.5">
+                  <span id="ui-level" class="text-[10px] font-orbitron text-cyan-400 font-bold">LV.1</span>
+                  <div class="w-16 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                    <div id="ui-xp-bar" class="h-full bg-gradient-to-r from-cyan-400 to-purple-500" style="width: 20%"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <button id="btn-auth-trigger" onclick="openAuthModal()" class="px-2.5 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/50 text-cyan-200 text-xs font-bold transition">
+              登入 / 註冊
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- 中央動態內容區 -->
+    <main class="flex-1 w-full px-4 lg:px-6 py-2 overflow-hidden relative">
+      
+      <!-- ==================== TAB 1: 5v5 對戰大廳主畫面 ==================== -->
+      <section id="tab-home" class="lobby-tab w-full h-full flex flex-col lg:flex-row justify-between items-stretch gap-4 pointer-events-none">
+        
+        <!-- 左側面板：活動輪播 + 任務追蹤 -->
+        <div class="w-full lg:w-80 flex flex-col gap-3 pointer-events-auto z-10 max-h-full overflow-y-auto custom-scroll pr-1">
+          <!-- 輪播海報 -->
+          <div class="glass-panel rounded-2xl p-3.5 relative overflow-hidden">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1">
+                <span class="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span> 星際戰報中心
+              </span>
+              <div class="flex gap-1" id="banner-dots">
+                <button onclick="setBanner(0)" class="w-4 h-1.5 rounded-full bg-cyan-400 transition"></button>
+                <button onclick="setBanner(1)" class="w-1.5 h-1.5 rounded-full bg-slate-600 transition"></button>
+                <button onclick="setBanner(2)" class="w-1.5 h-1.5 rounded-full bg-slate-600 transition"></button>
+              </div>
+            </div>
+            <div id="banner-content" onclick="handleBannerClick()" class="cursor-pointer rounded-xl p-3.5 bg-gradient-to-br from-purple-900/70 via-slate-900/90 to-cyan-900/70 border border-purple-400/40 hover:border-cyan-300 transition">
+              <div class="text-[11px] font-bold text-amber-300 mb-1" id="banner-tag">5V5 PVP UPDATE • 全新對戰</div>
+              <h3 class="font-black text-base text-white mb-1" id="banner-title">5v5 團隊死鬥與爆破模式上線</h3>
+              <p class="text-xs text-slate-300 leading-relaxed mb-2.5" id="banner-desc">與 4 名智能隊友並肩作戰，擊潰敵方 5 人小隊爭奪全場 MVP 榮耀！</p>
+              <span class="inline-flex items-center gap-1 text-xs font-bold text-cyan-300">
+                立即體驗 →
+              </span>
+            </div>
+          </div>
+
+          <!-- 戰術任務追蹤 -->
+          <div class="glass-panel rounded-2xl p-3.5 flex-1 flex flex-col">
+            <div class="flex items-center justify-between mb-2.5">
+              <h3 class="text-xs font-black tracking-wider text-slate-200 flex items-center gap-1.5">
+                <span>⚡</span> 每日與賽季任務
+              </h3>
+              <button onclick="switchLobbyTab('missions')" class="text-[11px] text-cyan-400 hover:underline font-bold">全部任務 →</button>
+            </div>
+            <div id="lobby-quick-missions" class="flex flex-col gap-2.5"></div>
+          </div>
+        </div>
+
+        <!-- 中央透明展示台互動區 -->
+        <div class="flex-1 flex flex-col justify-between items-center py-2 pointer-events-none">
+          <div class="glass-panel rounded-2xl px-5 py-2.5 text-center pointer-events-auto">
+            <div class="flex items-center justify-center gap-2">
+              <span id="showcase-weapon-type" class="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px] font-bold">突擊步槍</span>
+              <span id="showcase-skin-name" class="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 text-[10px] font-bold">標準戰術黑</span>
+            </div>
+            <h2 id="showcase-weapon-name" class="font-orbitron font-black text-xl lg:text-2xl text-white mt-1 tracking-wide">
+              VX-9 脈衝步槍
+            </h2>
+          </div>
+
+          <!-- 底部武器切換與四維雷達 -->
+          <div class="w-full max-w-md glass-panel rounded-2xl p-3.5 pointer-events-auto">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <button onclick="cycleEquippedWeapon(-1)" class="px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-cyan-500/30 border border-slate-600 hover:border-cyan-400 text-xs font-bold transition">
+                ◀ 上一把武器
+              </button>
+              <button onclick="cycleEquippedSkin()" class="px-3 py-1.5 rounded-xl bg-purple-600/30 hover:bg-purple-500/50 border border-purple-400/50 text-purple-200 text-xs font-bold transition">
+                🎨 切換塗裝
+              </button>
+              <button onclick="cycleEquippedWeapon(1)" class="px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-cyan-500/30 border border-slate-600 hover:border-cyan-400 text-xs font-bold transition">
+                下一把武器 ▶
+              </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+              <div>
+                <div class="flex justify-between text-[11px] text-slate-400 mb-0.5">
+                  <span>單發傷害</span><span id="stat-dmg-val" class="text-cyan-300 font-orbitron">34</span>
+                </div>
+                <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                  <div id="stat-dmg-bar" class="h-full bg-cyan-400 transition-all duration-300" style="width: 55%"></div>
+                </div>
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px] text-slate-400 mb-0.5">
+                  <span>射擊速率</span><span id="stat-rof-val" class="text-purple-300 font-orbitron">78</span>
+                </div>
+                <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                  <div id="stat-rof-bar" class="h-full bg-purple-400 transition-all duration-300" style="width: 78%"></div>
+                </div>
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px] text-slate-400 mb-0.5">
+                  <span>精準穩定</span><span id="stat-acc-val" class="text-emerald-300 font-orbitron">82</span>
+                </div>
+                <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                  <div id="stat-acc-bar" class="h-full bg-emerald-400 transition-all duration-300" style="width: 82%"></div>
+                </div>
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px] text-slate-400 mb-0.5">
+                  <span>彈匣容量</span><span id="stat-mag-val" class="text-amber-300 font-orbitron">30</span>
+                </div>
+                <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                  <div id="stat-mag-bar" class="h-full bg-amber-400 transition-all duration-300" style="width: 75%"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右側面板：戰術補給 + 對戰模式/地圖選擇器 + 開始對戰按鈕 -->
+        <div class="w-full lg:w-80 flex flex-col justify-end gap-3 pointer-events-auto z-10">
+          <!-- 戰術晶片 -->
+          <div class="glass-panel rounded-2xl p-3.5">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-black text-slate-200">🛡️ 出擊戰術晶片</span>
+              <button onclick="switchLobbyTab('armory')" class="text-[11px] text-amber-300 hover:underline font-bold">補充晶片 →</button>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-center">
+              <div class="p-2 rounded-xl bg-slate-900/80 border border-slate-700/70">
+                <div class="text-base">🛡️</div>
+                <div class="text-[10px] text-slate-400">護甲晶片</div>
+                <div id="lobby-item-armor" class="font-orbitron text-xs font-bold text-cyan-300">x0</div>
+              </div>
+              <div class="p-2 rounded-xl bg-slate-900/80 border border-slate-700/70">
+                <div class="text-base">⚡</div>
+                <div class="text-[10px] text-slate-400">雙倍經驗</div>
+                <div id="lobby-item-xp" class="font-orbitron text-xs font-bold text-purple-300">x0</div>
+              </div>
+              <div class="p-2 rounded-xl bg-slate-900/80 border border-slate-700/70">
+                <div class="text-base">💠</div>
+                <div class="text-[10px] text-slate-400">復活信標</div>
+                <div id="lobby-item-revive" class="font-orbitron text-xs font-bold text-emerald-300">x0</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 模式與地圖選擇卡片 -->
+          <div onclick="openModeMapModal()" class="glass-panel rounded-2xl p-4 cursor-pointer hover:border-cyan-400 transition group">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-[11px] font-bold text-cyan-400 uppercase tracking-wider">點擊切換對戰模式與地圖</span>
+              <span class="px-2 py-0.5 rounded-lg bg-cyan-500/20 text-cyan-300 text-xs font-bold group-hover:bg-cyan-500 group-hover:text-slate-950 transition">更換 ⚙</span>
+            </div>
+            <div class="p-3 rounded-xl bg-gradient-to-r from-slate-900/95 to-cyan-950/60 border border-slate-700/80">
+              <div class="flex items-center justify-between">
+                <span class="text-xs text-rose-400 font-black" id="selected-mode-label">5v5 團隊死鬥</span>
+                <span class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[10px] font-bold" id="selected-mode-tag">PVP 競技</span>
+              </div>
+              <div class="text-base font-black text-white mt-0.5" id="selected-map-label">新生代太空站</div>
+              <div class="text-[11px] text-slate-400 mt-1" id="selected-mode-desc">藍隊 vs 紅隊 5v5 激烈交火，率先達成 30 擊殺獲勝！</div>
+            </div>
+          </div>
+
+          <!-- 流光開始對戰按鈕 -->
+          <button onclick="initiateMatchmaking()" class="btn-launch w-full py-4 rounded-2xl font-orbitron font-black text-lg lg:text-xl tracking-widest text-slate-950 flex flex-col items-center justify-center shadow-2xl cursor-pointer">
+            <span>PLAY 開始對戰</span>
+            <span class="text-[11px] font-sans font-bold text-slate-900/90 tracking-normal mt-0.5">進入戰術配對並部署至 3D 戰場</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: 軍火商店 ==================== -->
+      <section id="tab-armory" class="lobby-tab hidden w-full h-full pointer-events-auto overflow-y-auto custom-scroll pb-6">
+        <div class="glass-panel rounded-2xl p-5 max-w-6xl mx-auto">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-5 pb-3 border-b border-slate-700/70">
+            <div>
+              <h2 class="font-orbitron text-xl font-black text-white">🔫 星際軍火庫與塗裝工坊</h2>
+              <p class="text-xs text-slate-400 mt-0.5">解鎖四大類型主戰武器、專屬光澤塗裝與戰術補給晶片（VIP 尊榮會員享 9 折優惠）</p>
+            </div>
+            <div id="vip-discount-tag" class="hidden px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400 text-amber-300 text-xs font-bold">
+              👑 VIP 9 折優惠生效中
+            </div>
+          </div>
+
+          <h3 class="text-sm font-black text-cyan-300 mb-3">一、主戰武器系統（戰鬥中按 1~4 鍵即時切換已解鎖武器）</h3>
+          <div id="armory-weapons-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6"></div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 class="text-sm font-black text-purple-300">二、武器專屬塗裝（即時更新大廳與實戰 3D 槍身材質與光束）</h3>
+            <div class="flex gap-1.5" id="skin-weapon-selector"></div>
+          </div>
+          <div id="armory-skins-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 mb-6"></div>
+
+          <h3 class="text-sm font-black text-amber-300 mb-3">三、單局戰術補給晶片（進入對戰自動啟動並消耗 1 個）</h3>
+          <div id="armory-consumables-grid" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: 任務中心 ==================== -->
+      <section id="tab-missions" class="lobby-tab hidden w-full h-full pointer-events-auto overflow-y-auto custom-scroll pb-6">
+        <div class="glass-panel rounded-2xl p-5 max-w-5xl mx-auto">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-5 pb-3 border-b border-slate-700/70">
+            <div>
+              <h2 class="font-orbitron text-xl font-black text-white">📋 戰術任務與成就中心</h2>
+              <p class="text-xs text-slate-400 mt-0.5">對戰中即時累計擊殺、爆頭與勝場進度，完成後一鍵領取豐厚資源</p>
+            </div>
+            <button onclick="claimAllMissions()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:brightness-110 text-slate-950 font-black text-xs shadow-lg transition">
+              ✨ 一鍵全部領取
+            </button>
+          </div>
+          <div id="missions-list-container" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: 賽季通行證 ==================== -->
+      <section id="tab-season" class="lobby-tab hidden w-full h-full pointer-events-auto overflow-y-auto custom-scroll pb-6">
+        <div class="glass-panel rounded-2xl p-5 max-w-6xl mx-auto">
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
+            <div class="lg:col-span-2 p-4 rounded-2xl bg-gradient-to-r from-purple-950/80 via-slate-900/90 to-cyan-950/80 border border-purple-500/40 flex flex-col justify-between">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span class="px-2.5 py-0.5 rounded-full bg-purple-500/30 text-purple-200 text-xs font-bold">SEASON 4 • 星環覺醒</span>
+                  <h2 class="font-orbitron text-xl font-black text-white mt-1">賽季通行證等級：LV.<span id="sp-level">1</span> / 30</h2>
+                </div>
+                <div id="sp-premium-status"></div>
+              </div>
+              <div class="mt-4">
+                <div class="flex justify-between text-xs text-slate-300 mb-1">
+                  <span>當前賽季經驗值 (XP)</span>
+                  <span id="sp-xp-text" class="font-orbitron text-cyan-300">0 / 500 XP</span>
+                </div>
+                <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+                  <div id="sp-xp-bar" class="h-full bg-gradient-to-r from-cyan-400 via-blue-500 to-purple-500 transition-all duration-300" style="width: 10%"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="p-4 rounded-2xl bg-slate-900/90 border border-cyan-500/30 flex items-center gap-4">
+              <div id="rank-icon" class="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-600/30 to-slate-800 border border-amber-400/50 flex items-center justify-center text-3xl">
+                🥉
+              </div>
+              <div>
+                <div class="text-xs text-slate-400">5v5 競技排位階級</div>
+                <div id="rank-name" class="font-orbitron text-lg font-black text-amber-300">青銅先鋒 III</div>
+                <div class="text-xs text-cyan-300 font-orbitron mt-0.5">排位積分：<span id="rank-points">0</span> RP</div>
+                <div class="text-[11px] text-slate-400 mt-1">勝利 +35 RP • MVP 額外 +15 RP</div>
+              </div>
+            </div>
+          </div>
+
+          <h3 class="text-sm font-black text-white mb-3">30 級雙軌道獎勵（免費軌道 & VIP 黃金軌道）</h3>
+          <div id="season-pass-tracks" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 5: 限時活動 & 活動商店 ==================== -->
+      <section id="tab-event" class="lobby-tab hidden w-full h-full pointer-events-auto overflow-y-auto custom-scroll pb-6">
+        <div class="glass-panel rounded-2xl p-5 max-w-6xl mx-auto">
+          <div class="p-5 rounded-2xl bg-gradient-to-r from-indigo-950 via-purple-950/90 to-slate-900 border border-purple-400/50 mb-6 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div class="flex items-center gap-2 mb-1">
+                <span class="px-2.5 py-0.5 rounded bg-rose-500 text-white text-[11px] font-black animate-pulse">STARFALL OPERATION</span>
+                <span class="text-xs font-orbitron text-amber-300">剩餘時間：13 天 23 小時</span>
+              </div>
+              <h2 class="font-orbitron text-2xl font-black text-white">🌌 限時主題活動：《星際獵殺行動》</h2>
+              <p class="text-xs text-slate-300 mt-1">完成 5v5 對戰或波數挑戰可獲得「⚛️ 星核徽章」，開啟幸運軍需箱抽取限定塗裝與海量星鑽！</p>
+            </div>
+            <div class="px-4 py-3 rounded-xl bg-slate-950/80 border border-purple-400/50 text-center">
+              <div class="text-[11px] text-slate-400">持有星核徽章</div>
+              <div class="font-orbitron text-2xl font-black text-purple-300 mt-0.5">⚛️ <span id="event-token-display">0</span></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- 左側：幸運軍需補給箱抽獎 -->
+            <div class="lg:col-span-5 glass-card rounded-2xl p-5 flex flex-col items-center justify-between text-center">
+              <div>
+                <h3 class="font-orbitron text-base font-black text-cyan-300">📦 星際幸運軍需補給箱</h3>
+                <p class="text-xs text-slate-400 mt-1">每日免費開啟 1 次，之後每次消耗 50 星鑽</p>
+              </div>
+
+              <!-- 軍需箱動畫展示 -->
+              <div class="my-5 w-full">
+                <div id="gacha-crate-box" class="w-36 h-36 mx-auto rounded-3xl bg-gradient-to-br from-cyan-500/25 via-purple-600/30 to-amber-500/25 border-2 border-cyan-400/70 flex flex-col items-center justify-center shadow-[0_0_35px_rgba(0,240,255,0.35)] transition-transform duration-300">
+                  <span id="gacha-icon" class="text-5xl">🎁</span>
+                  <span id="gacha-status-text" class="font-orbitron text-[11px] font-black text-cyan-200 mt-2">READY TO OPEN</span>
+                </div>
+                <div id="gacha-result-banner" class="mt-3 min-h-[28px] text-xs font-black text-amber-300">
+                  獎池包含：傳說塗裝【極光翡翠】、300 星鑽、1,500 金幣
+                </div>
+              </div>
+
+              <button id="btn-open-gacha" onclick="openLuckyCrate()" class="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-400 via-purple-500 to-amber-400 text-slate-950 font-black text-sm shadow-lg hover:brightness-110 transition">
+                🎁 每日免費開啟軍需箱 (1/1)
+              </button>
+            </div>
+
+            <!-- 右側：活動徽章兌換商店 -->
+            <div class="lg:col-span-7 flex flex-col">
+              <h3 class="text-sm font-black text-purple-300 mb-3">⚛️ 星核徽章兌換商店</h3>
+              <div id="event-shop-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 6: VIP 會員中心與付款儲值 ==================== -->
+      <section id="tab-vip" class="lobby-tab hidden w-full h-full pointer-events-auto overflow-y-auto custom-scroll pb-6">
+        <div class="glass-panel rounded-2xl p-5 max-w-6xl mx-auto">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-5 pb-3 border-b border-amber-500/30">
+            <div>
+              <h2 class="font-orbitron text-xl font-black text-amber-300">👑 尊榮 VIP 會員中心與星鑽儲值</h2>
+              <p class="text-xs text-slate-300 mt-0.5">開通 VIP 會員享對戰 1.5x 經驗與金幣加成、每日免費星鑽、商城 9 折與專屬傳說武器</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-slate-400">目前身份：</span>
+              <span id="vip-panel-status" class="px-3 py-1 rounded-full bg-slate-800 border border-slate-600 text-xs font-black text-slate-200">一般會員</span>
+              <button id="btn-claim-vip-daily" onclick="claimVipDailyGems()" class="hidden px-3 py-1 rounded-full bg-amber-400 text-slate-950 text-xs font-black animate-bounce">
+                🎁 領取今日 VIP 星鑽
+              </button>
+            </div>
+          </div>
+
+          <h3 class="text-sm font-black text-amber-300 mb-3">一、尊榮會員方案（點擊立即進入安全結帳）</h3>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-7">
+            <!-- 月卡 VIP -->
+            <div class="glass-card rounded-2xl p-5 flex flex-col justify-between border-cyan-500/40">
+              <div>
+                <div class="flex justify-between items-center mb-2">
+                  <span class="px-2.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-xs font-bold">MONTHLY VIP</span>
+                  <span class="font-orbitron text-lg font-black text-white">NT$ 199</span>
+                </div>
+                <h4 class="text-lg font-black text-cyan-300">月卡：星際先鋒 VIP</h4>
+                <ul class="text-xs text-slate-300 space-y-2 mt-3">
+                  <li>✅ 立即獲得 <span class="text-cyan-300 font-bold">200 星鑽</span> + 每日領取 60 星鑽</li>
+                  <li>✅ 對戰結算經驗值與金幣 <span class="text-amber-300 font-bold">1.5x 倍率加成</span></li>
+                  <li>✅ 軍火商店全品項 <span class="text-emerald-300 font-bold">9 折優惠</span></li>
+                  <li>✅ 專屬尊榮 VIP 閃耀徽章</li>
+                </ul>
+              </div>
+              <button onclick="openCheckout('vip_monthly', '月卡：星際先鋒 VIP', 199)" class="mt-5 w-full py-2.5 rounded-xl bg-cyan-500/25 hover:bg-cyan-500 text-cyan-200 hover:text-slate-950 border border-cyan-400 font-black text-xs transition">
+                立即開通月卡 (NT$ 199)
+              </button>
+            </div>
+
+            <!-- 賽季豪華通行證 Pro -->
+            <div class="glass-card rounded-2xl p-5 flex flex-col justify-between border-amber-400/60">
+              <div>
+                <div class="flex justify-between items-center mb-2">
+                  <span class="px-2.5 py-0.5 rounded bg-amber-500/30 text-amber-300 text-xs font-bold">BATTLE PASS PRO • 熱門</span>
+                  <span class="font-orbitron text-lg font-black text-amber-300">NT$ 390</span>
+                </div>
+                <h4 class="text-lg font-black text-amber-300">賽季豪華通行證 Pro</h4>
+                <ul class="text-xs text-slate-300 space-y-2 mt-3">
+                  <li>✅ 立即解鎖 <span class="text-amber-300 font-bold">S4 賽季 30 級黃金軌道</span></li>
+                  <li>✅ 立即獲得 <span class="text-cyan-300 font-bold">500 星鑽</span> + 2,500 賽季經驗 (直升 5 級)</li>
+                  <li>✅ 啟用 VIP 1.5x 經驗與金幣加成</li>
+                  <li>✅ 解鎖【黃金尊爵版】限定武器塗裝</li>
+                </ul>
+              </div>
+              <button onclick="openCheckout('battle_pass_pro', '賽季豪華通行證 Pro', 390)" class="mt-5 w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-black text-xs shadow-lg hover:brightness-110 transition">
+                立即購買通行證 (NT$ 390)
+              </button>
+            </div>
+
+            <!-- 終身尊爵統帥 -->
+            <div class="glass-card vip-border rounded-2xl p-5 flex flex-col justify-between bg-gradient-to-b from-amber-950/40 to-purple-950/40">
+              <div>
+                <div class="flex justify-between items-center mb-2">
+                  <span class="px-2.5 py-0.5 rounded bg-gradient-to-r from-amber-400 to-purple-500 text-slate-950 text-xs font-black">SUPREME 終身尊爵</span>
+                  <span class="font-orbitron text-lg font-black text-amber-300">NT$ 990</span>
+                </div>
+                <h4 class="text-lg font-black text-white">終身尊爵：星際統帥</h4>
+                <ul class="text-xs text-slate-200 space-y-2 mt-3">
+                  <li>👑 立即獲得 <span class="text-cyan-300 font-bold">1,500 星鑽</span> + 每日 150 星鑽</li>
+                  <li>👑 立即解鎖【<span class="text-cyan-300 font-bold">VALKYRIE-X 軌道狙擊槍</span>】</li>
+                  <li>👑 全武器解鎖【<span class="text-amber-300 font-bold">黃金尊爵版</span>】塗裝</li>
+                  <li>👑 永久 1.5x 經驗金幣加成 + 商城 9 折</li>
+                </ul>
+              </div>
+              <button onclick="openCheckout('vip_lifetime', '終身尊爵：星際統帥 VIP', 990)" class="mt-5 w-full py-3 rounded-xl bg-gradient-to-r from-amber-300 via-yellow-400 to-purple-500 text-slate-950 font-black text-xs shadow-xl hover:brightness-110 transition">
+                👑 立即加冕終身統帥 (NT$ 990)
+              </button>
+            </div>
+          </div>
+
+          <h3 class="text-sm font-black text-cyan-300 mb-3">二、星光星鑽儲值包（支援信用卡 / Line Pay / Apple Pay / ATM 超商代碼）</h3>
+          <div id="gem-packs-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-4"></div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 7: 戰績與設定 ==================== -->
+      <section id="tab-profile" class="lobby-tab hidden w-full h-full pointer-events-auto overflow-y-auto custom-scroll pb-6">
+        <div class="glass-panel rounded-2xl p-5 max-w-5xl mx-auto">
+          <div class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-700/70 mb-5">
+            <div class="flex items-center gap-4">
+              <div id="profile-avatar-lg" class="w-16 h-16 rounded-2xl bg-gradient-to-br from-cyan-400 to-purple-600 flex items-center justify-center text-3xl border-2 border-white/30 shadow-lg">
+                🧑‍🚀
+              </div>
+              <div>
+                <div class="flex items-center gap-2">
+                  <h2 id="profile-nickname-lg" class="text-xl font-black text-white">訪客先鋒</h2>
+                  <span id="profile-vip-lg" class="px-2 py-0.5 rounded bg-slate-700 text-xs font-bold text-slate-300">FREE</span>
+                </div>
+                <p id="profile-account-id" class="text-xs text-slate-400 mt-0.5">帳號狀態：訪客模式</p>
+              </div>
+            </div>
+            <div class="flex gap-2">
+              <button onclick="openAuthModal()" class="px-4 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400 text-cyan-200 text-xs font-bold">
+                登入 / 註冊帳號
+              </button>
+              <button onclick="confirmResetSave()" class="px-4 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400 text-rose-200 text-xs font-bold">
+                重置存檔
+              </button>
+            </div>
+          </div>
+
+          <h3 class="text-sm font-black text-cyan-300 mb-3">📊 5v5 競技與生涯統計數據</h3>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+            <div class="glass-card rounded-xl p-3.5 text-center">
+              <div class="text-xs text-slate-400">累計總擊殺</div>
+              <div id="stat-total-kills" class="font-orbitron text-2xl font-black text-white mt-1">0</div>
+            </div>
+            <div class="glass-card rounded-xl p-3.5 text-center">
+              <div class="text-xs text-slate-400">精準爆頭率</div>
+              <div id="stat-hs-rate" class="font-orbitron text-2xl font-black text-rose-400 mt-1">0%</div>
+            </div>
+            <div class="glass-card rounded-xl p-3.5 text-center">
+              <div class="text-xs text-slate-400">5v5 對戰勝場</div>
+              <div id="stat-pvp-wins" class="font-orbitron text-2xl font-black text-amber-300 mt-1">0</div>
+            </div>
+            <div class="glass-card rounded-xl p-3.5 text-center">
+              <div class="text-xs text-slate-400">全場 MVP 次數</div>
+              <div id="stat-mvp-count" class="font-orbitron text-2xl font-black text-cyan-300 mt-1">0</div>
+            </div>
+          </div>
+
+          <h3 class="text-sm font-black text-purple-300 mb-3">⚙️ 操作靈敏度與音效設定</h3>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="glass-card rounded-xl p-4">
+              <div class="flex justify-between text-xs font-bold mb-2">
+                <span>滑鼠瞄準靈敏度</span>
+                <span id="setting-sens-val" class="font-orbitron text-cyan-300">1.0x</span>
+              </div>
+              <input id="setting-sens-slider" type="range" min="0.2" max="2.5" step="0.1" value="1.0" oninput="updateSettings()" class="w-full accent-cyan-400 cursor-pointer" />
+              <p class="text-[11px] text-slate-400 mt-1.5">按住滑鼠右鍵開鏡瞄準時，自動啟用精準微調倍率</p>
+            </div>
+
+            <div class="glass-card rounded-xl p-4 flex flex-col justify-between">
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="text-xs font-bold text-white">高畫質星塵與光影特效</div>
+                  <div class="text-[11px] text-slate-400">關閉可提升低階裝置流暢度</div>
+                </div>
+                <input id="setting-particles" type="checkbox" checked onchange="updateSettings()" class="w-5 h-5 accent-cyan-400 cursor-pointer" />
+              </div>
+              <div class="flex items-center justify-between mt-3 pt-3 border-t border-slate-700/70">
+                <div>
+                  <div class="text-xs font-bold text-white">Web Audio 合成槍聲與擊殺音效</div>
+                  <div class="text-[11px] text-slate-400">包含四把武器專屬音效、爆頭清脆提示音</div>
+                </div>
+                <input id="setting-sound" type="checkbox" checked onchange="updateSettings()" class="w-5 h-5 accent-cyan-400 cursor-pointer" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- 底部狀態列 -->
+    <footer class="w-full px-4 lg:px-6 pb-2.5 pointer-events-auto">
+      <div class="glass-panel rounded-xl px-4 py-1.5 flex items-center justify-between text-[11px] text-slate-400">
+        <div class="flex items-center gap-2 overflow-hidden">
+          <span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold shrink-0">5v5 PVP READY</span>
+          <span class="truncate">操作按鍵：[WASD]移動 [Shift]衝刺 [Space]跳躍 [左鍵]射擊 [右鍵]開鏡瞄準 [R]換彈 [1-4]切槍 [TAB]戰績表 [ESC]暫停</span>
+        </div>
+        <span class="font-orbitron text-cyan-400/80 shrink-0 hidden sm:inline">APEX VANGUARD 5V5</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 彈窗 1：對戰模式與 3D 地圖選擇器                                       -->
+  <!-- ===================================================================== -->
+  <div id="modal-mode-map" class="fixed inset-0 z-50 hidden bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="glass-panel rounded-2xl p-6 max-w-4xl w-full max-h-[90vh] overflow-y-auto custom-scroll">
+      <div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-700">
+        <h3 class="font-orbitron text-lg font-black text-white">🗺️ 選擇對戰模式與 3D 戰場地圖</h3>
+        <button onclick="closeModal('modal-mode-map')" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-rose-500 text-white font-bold">✕</button>
+      </div>
+
+      <h4 class="text-xs font-black text-rose-400 uppercase tracking-wider mb-2.5">1. 選擇對戰與挑戰模式</h4>
+      <div id="modal-modes-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5"></div>
+
+      <h4 class="text-xs font-black text-cyan-300 uppercase tracking-wider mb-2.5">2. 選擇 3D 戰場地圖</h4>
+      <div id="modal-maps-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5"></div>
+
+      <div class="flex justify-end">
+        <button onclick="closeModal('modal-mode-map')" class="px-6 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs">
+          確認配置
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 彈窗 2：帳號登入 / 註冊系統                                            -->
+  <!-- ===================================================================== -->
+  <div id="modal-auth" class="fixed inset-0 z-50 hidden bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="glass-panel rounded-2xl p-6 max-w-md w-full">
+      <div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-700">
+        <h3 class="font-orbitron text-lg font-black text-cyan-300">🧑‍🚀 指揮官帳號系統</h3>
+        <button onclick="closeModal('modal-auth')" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-rose-500 text-white font-bold">✕</button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-900 mb-4">
+        <button id="auth-tab-login" onclick="switchAuthMode('login')" class="py-2 rounded-lg bg-cyan-500 text-slate-950 font-black text-xs transition">玩家登入</button>
+        <button id="auth-tab-register" onclick="switchAuthMode('register')" class="py-2 rounded-lg text-slate-300 font-bold text-xs transition">註冊新帳號</button>
+      </div>
+
+      <!-- 登入 -->
+      <div id="form-login" class="space-y-3">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">指揮官帳號</label>
+          <input id="login-username" type="text" placeholder="輸入帳號 (測試: Commander_TW)" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-cyan-400 outline-none text-sm text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">密碼</label>
+          <input id="login-password" type="password" placeholder="輸入密碼 (測試: 123456)" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-cyan-400 outline-none text-sm text-white" />
+        </div>
+        <div class="flex items-center justify-between pt-1">
+          <button onclick="fillDemoAccount()" class="text-xs text-amber-300 hover:underline font-bold">⚡ 一鍵填入測試帳號</button>
+          <button onclick="logoutAccount()" class="text-xs text-slate-400 hover:text-rose-400">切換為訪客模式</button>
+        </div>
+        <button onclick="submitLogin()" class="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-600 text-slate-950 font-black text-sm shadow-lg hover:brightness-110 transition">
+          立即登入
+        </button>
+      </div>
+
+      <!-- 註冊 -->
+      <div id="form-register" class="hidden space-y-3">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">指揮官帳號</label>
+          <input id="reg-username" type="text" placeholder="設定登入帳號" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-cyan-400 outline-none text-sm text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">電子信箱 (Email)</label>
+          <input id="reg-email" type="email" placeholder="commander@apexvanguard.tw" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-cyan-400 outline-none text-sm text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">遊戲內顯示暱稱</label>
+          <input id="reg-nickname" type="text" placeholder="例如：夜空戰神" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-cyan-400 outline-none text-sm text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">安全密碼</label>
+          <input id="reg-password" type="password" placeholder="至少 4 碼" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-cyan-400 outline-none text-sm text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">選擇頭像</label>
+          <div class="grid grid-cols-5 gap-2">
+            <button type="button" onclick="selectRegAvatar('🧑‍🚀', this)" class="avatar-opt p-2 rounded-xl bg-cyan-500/30 border border-cyan-400 text-xl">🧑‍🚀</button>
+            <button type="button" onclick="selectRegAvatar('🤖', this)" class="avatar-opt p-2 rounded-xl bg-slate-900 border border-slate-700 text-xl">🤖</button>
+            <button type="button" onclick="selectRegAvatar('🦊', this)" class="avatar-opt p-2 rounded-xl bg-slate-900 border border-slate-700 text-xl">🦊</button>
+            <button type="button" onclick="selectRegAvatar('👾', this)" class="avatar-opt p-2 rounded-xl bg-slate-900 border border-slate-700 text-xl">👾</button>
+            <button type="button" onclick="selectRegAvatar('🐉', this)" class="avatar-opt p-2 rounded-xl bg-slate-900 border border-slate-700 text-xl">🐉</button>
+          </div>
+        </div>
+        <div class="p-2 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs text-amber-200 text-center font-bold">
+          🎁 註冊即贈：2,000 金幣 + 150 星鑽！
+        </div>
+        <button onclick="submitRegister()" class="w-full py-3 rounded-xl bg-gradient-to-r from-purple-500 to-cyan-400 text-slate-950 font-black text-sm shadow-lg hover:brightness-110 transition">
+          完成註冊並領取豪禮
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 彈窗 3：VIP 會員與星鑽模擬金流結帳視窗                                 -->
+  <!-- ===================================================================== -->
+  <div id="modal-checkout" class="fixed inset-0 z-50 hidden bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="glass-panel rounded-2xl p-6 max-w-lg w-full">
+      <div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-700">
+        <div class="flex items-center gap-2">
+          <span class="text-emerald-400 text-lg">🔒</span>
+          <h3 class="font-orbitron text-base font-black text-white">APEX PAY 安全加密結帳</h3>
+        </div>
+        <button onclick="closeModal('modal-checkout')" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-rose-500 text-white font-bold">✕</button>
+      </div>
+
+      <div class="p-4 rounded-xl bg-slate-900/90 border border-cyan-500/30 mb-4 flex items-center justify-between">
+        <div>
+          <div class="text-[11px] text-slate-400">購買商品</div>
+          <div id="checkout-item-name" class="text-base font-black text-white mt-0.5">月卡：星際先鋒 VIP</div>
+        </div>
+        <div class="text-right">
+          <div class="text-[11px] text-slate-400">應付金額</div>
+          <div id="checkout-item-price" class="font-orbitron text-xl font-black text-amber-300">NT$ 199</div>
+        </div>
+      </div>
+
+      <div id="checkout-step-form">
+        <label class="block text-xs font-bold text-slate-300 mb-2">選擇付款管道</label>
+        <div class="grid grid-cols-2 gap-2 mb-4">
+          <button onclick="selectPayMethod('card')" id="pay-btn-card" class="pay-method-btn p-2.5 rounded-xl bg-cyan-500/20 border border-cyan-400 text-xs font-bold text-cyan-200 flex items-center gap-2">
+            <span>💳</span> 信用卡付款
+          </button>
+          <button onclick="selectPayMethod('linepay')" id="pay-btn-linepay" class="pay-method-btn p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-300 flex items-center gap-2">
+            <span>💬</span> Line Pay
+          </button>
+          <button onclick="selectPayMethod('applepay')" id="pay-btn-applepay" class="pay-method-btn p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-300 flex items-center gap-2">
+            <span>🍎</span> Apple Pay
+          </button>
+          <button onclick="selectPayMethod('atm')" id="pay-btn-atm" class="pay-method-btn p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-amber-300 flex items-center gap-2">
+            <span>🏪</span> ATM / 超商代碼
+          </button>
+        </div>
+
+        <div id="pay-fields-card" class="space-y-2.5 mb-4">
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">信用卡卡號 (16 碼)</label>
+            <input id="cc-num" type="text" value="4532 8890 1234 5678" maxlength="19" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 focus:border-cyan-400 outline-none text-xs font-orbitron text-white" />
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">有效期限 (MM/YY)</label>
+              <input id="cc-exp" type="text" value="08/29" maxlength="5" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 focus:border-cyan-400 outline-none text-xs font-orbitron text-white" />
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">安全碼 (CVV)</label>
+              <input id="cc-cvc" type="text" value="888" maxlength="3" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 focus:border-cyan-400 outline-none text-xs font-orbitron text-white" />
+            </div>
+          </div>
+        </div>
+
+        <div id="pay-fields-linepay" class="hidden p-3.5 rounded-xl bg-slate-900/80 border border-emerald-500/40 text-center text-xs text-emerald-300 mb-4">
+          🟢 Line Pay 行動支付授權已就緒，點擊下方按鈕即可完成扣款並發放獎勵。
+        </div>
+
+        <div id="pay-fields-applepay" class="hidden p-3.5 rounded-xl bg-slate-900/80 border border-slate-600 text-center text-xs text-slate-200 mb-4">
+          🍎 Apple Pay 感應驗證已完成，確認後將立即開通 VIP 與發送星鑽。
+        </div>
+
+        <div id="pay-fields-atm" class="hidden p-3.5 rounded-xl bg-slate-900/80 border border-amber-400/40 text-center text-xs text-amber-200 mb-4">
+          🏪 超商繳費代碼：<span class="font-orbitron font-bold">APX9928371</span>（模擬測試可直接點擊下方完成繳費驗證）
+        </div>
+
+        <button onclick="processPayment()" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-400 via-cyan-400 to-blue-500 text-slate-950 font-black text-sm shadow-lg hover:brightness-110 transition">
+          確認付款並立即發貨
+        </button>
+      </div>
+
+      <div id="checkout-step-processing" class="hidden py-10 text-center">
+        <div class="w-12 h-12 border-4 border-cyan-400 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
+        <div class="font-orbitron text-sm font-black text-cyan-300">VERIFYING TRANSACTION...</div>
+        <p class="text-xs text-slate-400 mt-1">正在與星際金流伺服器安全連線，請稍候...</p>
+      </div>
+
+      <div id="checkout-step-receipt" class="hidden space-y-3">
+        <div class="p-4 rounded-xl bg-emerald-950/50 border border-emerald-400/50 text-center">
+          <div class="text-3xl mb-1">✅</div>
+          <div class="font-black text-base text-emerald-300">付款成功！VIP 特權與星鑽已即時入帳</div>
+          <div id="receipt-order-id" class="font-orbitron text-[11px] text-slate-400 mt-1">訂單編號：APX-889911</div>
+        </div>
+        <div id="receipt-details" class="p-3 rounded-xl bg-slate-900/90 text-xs text-slate-300 space-y-1.5 font-mono"></div>
+        <button onclick="closeModal('modal-checkout')" class="w-full py-2.5 rounded-xl bg-cyan-500 text-slate-950 font-black text-xs">
+          返回豪華大廳
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 彈窗 4：5v5 戰術配對集結大廳 (PRE-MATCH ROSTER OVERLAY)                -->
+  <!-- ===================================================================== -->
+  <div id="matchmaking-overlay" class="fixed inset-0 z-50 hidden bg-slate-950/90 backdrop-blur-xl flex items-center justify-center p-4">
+    <div class="glass-panel rounded-2xl p-6 max-w-4xl w-full border-cyan-400/50">
+      <div class="text-center mb-5">
+        <span id="mm-status-badge" class="px-3 py-1 rounded-full bg-cyan-500/20 border border-cyan-400 text-cyan-300 font-orbitron text-xs font-black animate-pulse">
+          MATCHMAKING • 正在搜尋星際戰術小隊...
+        </span>
+        <h2 id="mm-mode-map-title" class="font-orbitron text-2xl font-black text-white mt-2">
+          5v5 團隊死鬥 • 新生代太空站
+        </h2>
+        <div class="w-64 h-1.5 bg-slate-800 rounded-full overflow-hidden mx-auto mt-3">
+          <div id="mm-progress-bar" class="h-full bg-gradient-to-r from-cyan-400 to-purple-500 transition-all duration-300" style="width: 10%"></div>
+        </div>
+      </div>
+
+      <!-- 藍隊 vs 紅隊 10 人陣容展示 -->
+      <div id="mm-teams-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- 藍隊 -->
+        <div class="p-4 rounded-2xl bg-sky-950/35 border border-sky-400/40">
+          <div class="flex items-center justify-between pb-2 mb-2.5 border-b border-sky-500/30">
+            <span class="font-orbitron text-sm font-black text-sky-300">🛡️ BLUE TEAM 藍隊陣營</span>
+            <span class="text-xs text-sky-200 font-bold">5 名作戰成員</span>
+          </div>
+          <div id="mm-blue-list" class="space-y-2"></div>
+        </div>
+
+        <!-- 紅隊 -->
+        <div class="p-4 rounded-2xl bg-rose-950/35 border border-rose-400/40">
+          <div class="flex items-center justify-between pb-2 mb-2.5 border-b border-rose-500/30">
+            <span class="font-orbitron text-sm font-black text-rose-400">⚔️ RED TEAM 紅隊陣營</span>
+            <span class="text-xs text-rose-200 font-bold">5 名作戰成員</span>
+          </div>
+          <div id="mm-red-list" class="space-y-2"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 二、3D 第一人稱實戰 HUD 與 TAB 戰績表 (GAMEPLAY LAYER)                  -->
+  <!-- ===================================================================== -->
+  <div id="gameplay-layer" class="fixed inset-0 z-30 hidden pointer-events-none">
+    
+    <!-- 受擊紅光 -->
+    <div id="hurt-flash" class="fixed inset-0 pointer-events-none hidden"></div>
+
+    <!-- 狙擊鏡 2.5x 開鏡遮罩 -->
+    <div id="sniper-scope-overlay" class="fixed inset-0 hidden pointer-events-none flex items-center justify-center"
+         style="background: radial-gradient(circle, transparent 26%, rgba(2, 6, 18, 0.96) 28%);">
+      <div class="w-[54vh] h-[54vh] rounded-full border-2 border-cyan-400/75 relative flex items-center justify-center">
+        <div class="w-full h-[1px] bg-cyan-400/50"></div>
+        <div class="h-full w-[1px] bg-cyan-400/50 absolute"></div>
+        <div class="w-2 h-2 rounded-full bg-rose-500"></div>
+        <span class="absolute bottom-4 font-orbitron text-[10px] text-cyan-300">2.5X RAILGUN OPTICS</span>
+      </div>
+    </div>
+
+    <!-- 頂部中央：5v5 藍隊 vs 紅隊即時比分板 -->
+    <div class="fixed top-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 z-20">
+      <div class="glass-panel rounded-2xl px-5 py-2 flex items-center gap-5 border-cyan-400/40">
+        <!-- 藍隊分數 -->
+        <div class="flex items-center gap-2.5">
+          <span class="text-xs font-black text-sky-400">BLUE 藍隊</span>
+          <span id="hud-blue-score" class="font-orbitron text-2xl font-black text-sky-300">0</span>
+        </div>
+
+        <!-- 中央模式/目標/回合資訊 -->
+        <div class="text-center px-3 border-x border-slate-700/80">
+          <div id="hud-mode-badge" class="text-[10px] font-bold text-amber-300 uppercase">5v5 團隊死鬥</div>
+          <div id="hud-center-sub" class="font-orbitron text-xs font-black text-white">目標 30 擊殺</div>
+        </div>
+
+        <!-- 紅隊分數 -->
+        <div class="flex items-center gap-2.5">
+          <span id="hud-red-score" class="font-orbitron text-2xl font-black text-rose-400">0</span>
+          <span class="text-xs font-black text-rose-400">紅隊 RED</span>
+        </div>
+      </div>
+
+      <!-- 爆破模式回合與存活人數提示 -->
+      <div id="hud-round-status" class="hidden px-3 py-0.5 rounded-full bg-slate-950/85 border border-amber-400/50 text-[11px] font-bold text-amber-200">
+        第 1 回合 • 藍隊存活: 5 | 紅隊存活: 5
+      </div>
+    </div>
+
+    <!-- 左上角：操作快捷提示與個人 K/D -->
+    <div class="fixed top-4 left-4 glass-panel rounded-2xl px-4 py-2.5 hidden sm:flex items-center gap-4">
+      <div>
+        <div class="text-[10px] text-slate-400">我的戰績 (K / D)</div>
+        <div class="font-orbitron text-base font-black text-white">
+          <span id="hud-player-kills" class="text-cyan-300">0</span> / <span id="hud-player-deaths" class="text-rose-400">0</span>
+        </div>
+      </div>
+      <div class="h-7 w-[1px] bg-slate-700"></div>
+      <div class="text-[11px] text-slate-300">
+        按住 <span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 font-orbitron text-cyan-300">TAB</span> 查看 5v5 戰績表
+      </div>
+    </div>
+
+    <!-- 右上角：暫停按鈕 + 即時擊殺播報 (LIVE KILL FEED) -->
+    <div class="fixed top-4 right-4 flex flex-col items-end gap-2 z-20">
+      <button onclick="pauseMatch()" class="pointer-events-auto px-3.5 py-2 rounded-xl glass-panel hover:bg-rose-500/80 text-xs font-bold text-white transition">
+        ⏸ 暫停 / 設定
+      </button>
+      <div id="kill-feed-container" class="flex flex-col items-end gap-1.5 max-w-xs"></div>
+    </div>
+
+    <!-- 連殺播報橫幅 -->
+    <div id="hud-streak-banner" class="fixed top-24 left-1/2 -translate-x-1/2 hidden text-center">
+      <div id="hud-streak-text" class="font-orbitron text-2xl font-black tracking-widest bg-gradient-to-r from-amber-300 via-rose-400 to-purple-400 bg-clip-text text-transparent drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
+        DOUBLE KILL!
+      </div>
+    </div>
+
+    <!-- 死亡重生倒數提示 (5v5 團隊死鬥專用) -->
+    <div id="respawn-overlay" class="fixed inset-0 z-30 hidden bg-slate-950/60 backdrop-blur-xs flex items-center justify-center">
+      <div class="glass-panel rounded-2xl px-8 py-5 text-center border-rose-500/60">
+        <div class="text-xs font-bold text-rose-400 uppercase">你已被敵軍擊倒</div>
+        <div id="respawn-killer-name" class="text-base font-black text-white mt-1">擊殺者：[紅隊] ShadowX</div>
+        <div class="font-orbitron text-2xl font-black text-cyan-300 mt-2">
+          <span id="respawn-timer-val">3</span> 秒後重新部署...
+        </div>
+      </div>
+    </div>
+
+    <!-- 屏幕中央動態準星與命中標記 -->
+    <div id="crosshair-container" class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center">
+      <div class="w-1 h-1 rounded-full bg-cyan-300 shadow-[0_0_6px_#00f0ff]"></div>
+      <div id="ch-top" class="absolute w-[2px] h-3 bg-cyan-300 -translate-y-3 transition-transform duration-75"></div>
+      <div id="ch-bottom" class="absolute w-[2px] h-3 bg-cyan-300 translate-y-3 transition-transform duration-75"></div>
+      <div id="ch-left" class="absolute h-[2px] w-3 bg-cyan-300 -translate-x-3 transition-transform duration-75"></div>
+      <div id="ch-right" class="absolute h-[2px] w-3 bg-cyan-300 translate-x-3 transition-transform duration-75"></div>
+      <div id="hitmarker" class="hidden absolute w-6 h-6">
+        <div class="w-full h-[2px] bg-white rotate-45 absolute top-1/2"></div>
+        <div class="w-full h-[2px] bg-white -rotate-45 absolute top-1/2"></div>
+      </div>
+    </div>
+
+    <!-- 換彈進度提示 -->
+    <div id="hud-reload-indicator" class="fixed top-[56%] left-1/2 -translate-x-1/2 hidden px-3 py-1 rounded-full bg-slate-950/85 border border-amber-400/60 text-xs font-orbitron font-bold text-amber-300">
+      RELOADING...
+    </div>
+
+    <!-- 底部左側：生命與護盾條 -->
+    <div class="fixed bottom-5 left-5 glass-panel rounded-2xl p-4 w-64 sm:w-72">
+      <div class="flex justify-between items-center text-xs font-bold mb-1">
+        <span class="text-cyan-300">🛡️ 能量護盾 (SHIELD)</span>
+        <span id="hud-shield-val" class="font-orbitron text-cyan-200">50</span>
+      </div>
+      <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden mb-3">
+        <div id="hud-shield-bar" class="h-full bg-cyan-400 transition-all duration-150" style="width: 50%"></div>
+      </div>
+
+      <div class="flex justify-between items-center text-xs font-bold mb-1">
+        <span class="text-emerald-300">❤️ 裝甲生命 (HP)</span>
+        <span id="hud-hp-val" class="font-orbitron text-emerald-200">100</span>
+      </div>
+      <div class="w-full h-3 bg-slate-900 rounded-full overflow-hidden">
+        <div id="hud-hp-bar" class="h-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-all duration-150" style="width: 100%"></div>
+      </div>
+    </div>
+
+    <!-- 底部右側：武器與彈藥 -->
+    <div class="fixed bottom-5 right-5 glass-panel rounded-2xl p-4 w-64 sm:w-72 text-right">
+      <div id="hud-weapon-name" class="font-orbitron text-sm font-black text-cyan-300">VX-9 脈衝步槍</div>
+      <div class="flex items-baseline justify-end gap-1.5 my-1">
+        <span id="hud-ammo-cur" class="font-orbitron text-3xl font-black text-white">30</span>
+        <span class="text-slate-500 font-bold">/</span>
+        <span id="hud-ammo-max" class="font-orbitron text-base font-bold text-slate-400">30</span>
+      </div>
+      <div id="hud-weapon-slots" class="grid grid-cols-4 gap-1.5 mt-2 text-center text-[10px] font-orbitron"></div>
+    </div>
+
+    <!-- TAB 鍵即時戰術記分板 (5v5 SCOREBOARD OVERLAY) -->
+    <div id="scoreboard-overlay" class="fixed inset-0 z-40 hidden bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4">
+      <div class="glass-panel rounded-2xl p-5 max-w-4xl w-full border-cyan-400/50">
+        <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-700">
+          <h3 class="font-orbitron text-base font-black text-white">📊 5v5 即時戰術記分板 (TACTICAL SCOREBOARD)</h3>
+          <span class="text-xs text-slate-400">鬆開 TAB 鍵關閉</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+          <div>
+            <div class="font-black text-sky-400 mb-2 flex justify-between px-2">
+              <span>🛡️ BLUE TEAM 藍隊</span>
+              <span>K / D / A • 傷害</span>
+            </div>
+            <div id="sb-blue-rows" class="space-y-1.5"></div>
+          </div>
+          <div>
+            <div class="font-black text-rose-400 mb-2 flex justify-between px-2">
+              <span>⚔️ RED TEAM 紅隊</span>
+              <span>K / D / A • 傷害</span>
+            </div>
+            <div id="sb-red-rows" class="space-y-1.5"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 鎖定滑鼠提示遮罩 -->
+    <div id="pointer-lock-prompt" onclick="requestGamePointerLock()" class="fixed inset-0 z-40 hidden bg-slate-950/60 backdrop-blur-sm flex items-center justify-center pointer-events-auto cursor-pointer">
+      <div class="glass-panel rounded-2xl p-6 text-center max-w-sm">
+        <div class="text-3xl mb-2">🎯</div>
+        <h3 class="font-orbitron text-lg font-black text-white">點擊畫面鎖定準星</h3>
+        <p class="text-xs text-slate-300 mt-1">進入第一人稱瞄準視角（按 ESC 可開啟暫停與靈敏度設定）</p>
+      </div>
+    </div>
+
+    <!-- 實戰暫停選單 -->
+    <div id="pause-menu-overlay" class="fixed inset-0 z-50 hidden bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 pointer-events-auto">
+      <div class="glass-panel rounded-2xl p-6 max-w-sm w-full text-center space-y-4">
+        <h3 class="font-orbitron text-xl font-black text-cyan-300">⏸ 戰術暫停與設定</h3>
+        <div class="text-left p-3 rounded-xl bg-slate-900/90 border border-slate-700">
+          <div class="flex justify-between text-xs font-bold mb-1.5">
+            <span>滑鼠瞄準靈敏度</span>
+            <span id="pause-sens-val" class="font-orbitron text-cyan-300">1.0x</span>
+          </div>
+          <input id="pause-sens-slider" type="range" min="0.2" max="2.5" step="0.1" value="1.0" oninput="updatePauseSensitivity()" class="w-full accent-cyan-400 cursor-pointer" />
+        </div>
+        <button onclick="resumeMatch()" class="w-full py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-sm">
+          ▶ 繼續作戰
+        </button>
+        <button onclick="finishMatch(false, true)" class="w-full py-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400 text-amber-200 font-bold text-xs">
+          🏁 結束對戰並結算獎勵
+        </button>
+      </div>
+    </div>
+
+    <!-- 戰後 MVP 結算畫面 -->
+    <div id="match-result-overlay" class="fixed inset-0 z-50 hidden bg-slate-950/85 backdrop-blur-lg flex items-center justify-center p-4 pointer-events-auto">
+      <div class="glass-panel rounded-2xl p-6 max-w-2xl w-full max-h-[92vh] overflow-y-auto custom-scroll">
+        <div class="text-center pb-4 border-b border-slate-700">
+          <div id="result-badge" class="inline-block px-3 py-1 rounded-full bg-cyan-500/20 border border-cyan-400 text-cyan-300 text-xs font-black mb-1">VICTORY</div>
+          <h2 id="result-title" class="font-orbitron text-3xl font-black text-white">🏆 藍隊勝利！</h2>
+          <p id="result-score-line" class="font-orbitron text-sm text-slate-300 mt-1">藍隊 30 : 22 紅隊</p>
+        </div>
+
+        <!-- MVP 亮點卡片 -->
+        <div class="my-4 p-4 rounded-2xl bg-gradient-to-r from-amber-950/60 via-slate-900 to-purple-950/60 border border-amber-400/60 flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="w-12 h-12 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-orbitron font-black text-lg shadow-lg">
+              MVP
+            </div>
+            <div>
+              <div class="text-[11px] font-bold text-amber-300">全場最佳戰術之星</div>
+              <div id="res-mvp-name" class="text-base font-black text-white">訪客先鋒</div>
+            </div>
+          </div>
+          <div class="text-right font-orbitron text-xs">
+            <div id="res-mvp-kda" class="text-cyan-300 font-black">12 K / 3 D / 4 A</div>
+            <div id="res-mvp-dmg" class="text-slate-400 mt-0.5">總傷害：1,850</div>
+          </div>
+        </div>
+
+        <!-- 玩家個人表現 -->
+        <div class="grid grid-cols-4 gap-2.5 mb-4 text-center">
+          <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-700">
+            <div class="text-[10px] text-slate-400">個人 K/D/A</div>
+            <div id="res-player-kda" class="font-orbitron text-sm font-black text-white mt-0.5">0/0/0</div>
+          </div>
+          <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-700">
+            <div class="text-[10px] text-slate-400">爆頭擊殺</div>
+            <div id="res-player-hs" class="font-orbitron text-sm font-black text-rose-400 mt-0.5">0</div>
+          </div>
+          <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-700">
+            <div class="text-[10px] text-slate-400">總造成傷害</div>
+            <div id="res-player-dmg" class="font-orbitron text-sm font-black text-cyan-300 mt-0.5">0</div>
+          </div>
+          <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-700">
+            <div class="text-[10px] text-slate-400">排位積分</div>
+            <div id="res-rp" class="font-orbitron text-sm font-black text-emerald-400 mt-0.5">+35 RP</div>
+          </div>
+        </div>
+
+        <!-- 戰利品獎勵明細 -->
+        <div class="p-3.5 rounded-xl bg-slate-900/95 border border-purple-500/40 space-y-1.5 mb-5 text-xs">
+          <div class="flex justify-between">
+            <span class="text-slate-300">🪙 獲得星際金幣 <span id="res-vip-bonus-tag" class="text-amber-300 font-bold"></span></span>
+            <span id="res-credits" class="font-orbitron font-black text-amber-300">+0</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-300">✨ 獲得賽季經驗值 (XP)</span>
+            <span id="res-xp" class="font-orbitron font-black text-cyan-300">+0 XP</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-300">⚛️ 獲得活動星核徽章</span>
+            <span id="res-tokens" class="font-orbitron font-black text-purple-300">+0</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <button onclick="returnToLobby()" class="py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold text-xs">
+            🏠 返回豪華大廳
+          </button>
+          <button onclick="initiateMatchmaking()" class="py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-purple-500 text-slate-950 font-black text-xs shadow-lg hover:brightness-110">
+            🔄 再次配對對戰
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- JAVASCRIPT 核心系統與 5v5 3D 射擊引擎                                   -->
+  <!-- ===================================================================== -->
+  <script>
+    'use strict';
+
+    // =========================================================================
+    // 1. 靜態資料庫 (四大武器、塗裝、地圖、5v5 對戰模式、VIP 與星鑽禮包)
+    // =========================================================================
+    const WEAPONS_DB = [
+      {
+        id: 'vx9',
+        slot: 1,
+        name: 'VX-9 脈衝步槍',
+        type: '突擊步槍',
+        price: 0,
+        damage: 34,
+        fireRate: 0.11,
+        reloadTime: 1.45,
+        magSize: 30,
+        spread: 0.014,
+        pellets: 1,
+        range: 140,
+        moveMult: 1.0,
+        stats: { dmg: 58, rof: 78, acc: 82, mag: 75 },
+        desc: '星際陸戰隊制式自動步槍，射速與精準度均衡，全距離壓制利器。'
+      },
+      {
+        id: 'kraken12',
+        slot: 2,
+        name: 'KRAKEN-12 獵殺霰彈槍',
+        type: '重型霰彈槍',
+        price: 1800,
+        damage: 20, // 8 顆彈丸 * 20 = 160 近距離爆發
+        fireRate: 0.65,
+        reloadTime: 1.85,
+        magSize: 8,
+        spread: 0.08,
+        pellets: 8,
+        range: 46,
+        moveMult: 0.96,
+        stats: { dmg: 96, rof: 35, acc: 45, mag: 30 },
+        desc: '單發噴射 8 枚高熱電漿鋼珠，轉角遭遇戰一槍秒殺敵軍。'
+      },
+      {
+        id: 'valkyrie',
+        slot: 3,
+        name: 'VALKYRIE-X 軌道狙擊槍',
+        type: '軌道狙擊槍',
+        price: 3400,
+        damage: 115,
+        fireRate: 0.95,
+        reloadTime: 2.0,
+        magSize: 5,
+        spread: 0.002,
+        pellets: 1,
+        range: 240,
+        moveMult: 0.9,
+        stats: { dmg: 100, rof: 25, acc: 100, mag: 20 },
+        desc: '配備 2.5 倍光學狙擊鏡（右鍵開鏡），爆頭造成 2.0x 毀滅性暴擊！'
+      },
+      {
+        id: 'phantom',
+        slot: 4,
+        name: 'PHANTOM-SMG 幽靈衝鋒槍',
+        type: '高射速衝鋒槍',
+        price: 2200,
+        damage: 23,
+        fireRate: 0.068,
+        reloadTime: 1.15,
+        magSize: 40,
+        spread: 0.024,
+        pellets: 1,
+        range: 85,
+        moveMult: 1.12,
+        stats: { dmg: 42, rof: 98, acc: 72, mag: 95 },
+        desc: '極致射速與超低後座力，大幅強化機動衝鋒能力。'
+      }
+    ];
+
+    const SKINS_DB = [
+      { id: 'default', name: '標準戰術黑', price: 0, currency: 'credits', bodyColor: 0x1e293b, accentColor: 0x38bdf8, metalness: 0.7, roughness: 0.3, desc: '星際軍工原廠消光黑戰術塗裝。' },
+      { id: 'cyber_pink', name: '賽博霓虹粉', price: 1200, currency: 'credits', bodyColor: 0x1e1b4b, accentColor: 0xf43f5e, metalness: 0.85, roughness: 0.2, desc: '注入高能賽博霓虹粉光導管，雷射軌跡呈現炫目電光粉。' },
+      { id: 'royal_gold', name: '黃金尊爵版', price: 240, currency: 'gems', bodyColor: 0x292524, accentColor: 0xfbbf24, metalness: 0.92, roughness: 0.16, desc: '皇家流金鍛造機身，VIP 尊爵指揮官專屬榮耀外觀。' },
+      { id: 'aurora_jade', name: '極光翡翠', price: 160, currency: 'tokens', bodyColor: 0x064e3b, accentColor: 0x34d399, metalness: 0.9, roughness: 0.18, eventOnly: true, desc: '星際獵殺活動限定！極光翡翠電漿核心塗裝。' }
+    ];
+
+    const CONSUMABLES_DB = [
+      { id: 'armor', name: '護甲強化晶片', icon: '🛡️', price: 300, desc: '開局額外獲得 +50 點能量護盾上限與初始護盾。' },
+      { id: 'xp', name: '雙倍賽季經驗卡', icon: '⚡', price: 450, desc: '本局結算時獲得的賽季通行證 XP 翻倍 (200%)。' },
+      { id: 'revive', name: '緊急復活信標', icon: '💠', price: 600, desc: '戰鬥中瀕死時自動觸發一次護盾滿血緊急恢復！' }
+    ];
+
+    const MODES_DB = [
+      { id: 'tdm_5v5', name: '5v5 團隊死鬥', tag: 'PVP 競技首選', desc: '藍隊 vs 紅隊 5v5 激烈交火，率先達成 30 擊殺獲勝！' },
+      { id: 'snd_5v5', name: '爆破攻防戰 (5v5 死鬥對決)', tag: '戰術回合制', desc: '五戰三勝制（BO5）！每回合每人僅 1 條命，全殲敵方小隊奪取回合勝利。' },
+      { id: 'survival', name: '無盡波數生存', tag: '合作防禦', desc: '抵禦一波波增強的無人機與機甲首領，並可拾取戰場補給箱。' },
+      { id: 'aim_trainer', name: '極限靶場訓練', tag: '槍法熱身', desc: '60 秒內高速移動與固定標靶射擊訓練，磨練爆頭準度！' }
+    ];
+
+    const MAPS_DB = [
+      {
+        id: 'neon_station',
+        name: '新生代太空站',
+        en: 'NEON ORBITAL STATION',
+        skyColor: 0x060b19,
+        fogColor: 0x060b19,
+        fogDensity: 0.011,
+        floorColor: 0x0f172a,
+        gridColor: 0x00f0ff,
+        accentColor: 0x38bdf8,
+        desc: '雙層賽博競技場，中央能量高台與雙側斜坡橋樑，光影璀璨。'
+      },
+      {
+        id: 'arid_outpost',
+        name: '沙漠前哨基地',
+        en: 'ARID CANYON OUTPOST',
+        skyColor: 0x2b170a,
+        fogColor: 0x3b1f0e,
+        fogDensity: 0.012,
+        floorColor: 0x5c3419,
+        gridColor: 0xf59e0b,
+        accentColor: 0xfbbf24,
+        desc: '暖陽峽谷前哨基地，砂岩掩體陣列與兩側高架狙擊塔。'
+      },
+      {
+        id: 'cryo_lab',
+        name: '極地冰川實驗室',
+        en: 'CRYO GLACIER LAB',
+        skyColor: 0x081a2b,
+        fogColor: 0x0c243b,
+        fogDensity: 0.012,
+        floorColor: 0x16324f,
+        gridColor: 0x7dd3fc,
+        accentColor: 0x38bdf8,
+        desc: '極寒冰川研究設施，晶瑩低溫反應艙與緊湊交火走廊。'
+      }
+    ];
+
+    const GEM_PACKS_DB = [
+      { id: 'gem_60', gems: 60, bonus: 60, price: 30, tag: '首儲雙倍' },
+      { id: 'gem_320', gems: 320, bonus: 320, price: 150, tag: '超值熱銷' },
+      { id: 'gem_1280', gems: 1280, bonus: 1280, price: 590, tag: '指揮官豪華包' }
+    ];
+
+    const EVENT_SHOP_DB = [
+      { id: 'ev_skin_aurora', name: '限定塗裝【極光翡翠】', type: 'skin', skinId: 'aurora_jade', cost: 160, icon: '🌌', desc: '全武器通用！解鎖極光翡翠電漿外觀與光束。' },
+      { id: 'ev_title_hunter', name: '限定稱號【星際獵殺者】', type: 'title', titleName: '星際獵殺者', cost: 100, icon: '🎖️', desc: '於大廳與 5v5 記分板展示專屬傳奇稱號。' },
+      { id: 'ev_gems_200', name: '200 星鑽補給箱', type: 'gems', amount: 200, cost: 90, icon: '💎', desc: '兌換立即獲得 200 顆星鑽。' },
+      { id: 'ev_credits_3000', name: '3,000 星際金幣箱', type: 'credits', amount: 3000, cost: 60, icon: '🪙', desc: '兌換立即獲得 3,000 星際金幣。' }
+    ];
+
+    const BANNERS_DATA = [
+      { tag: '5V5 PVP UPDATE • 全新對戰', title: '5v5 團隊死鬥與爆破模式上線', desc: '與 4 名智能隊友並肩作戰，擊潰敵方 5 人小隊爭奪全場 MVP 榮耀！', targetTab: 'home' },
+      { tag: 'STARFALL OPERATION • 限時活動', title: '《星際獵殺行動》幸運軍需箱', desc: '完成 5v5 對戰收集星核徽章，免費開啟軍需箱抽取【極光翡翠】塗裝！', targetTab: 'event' },
+      { tag: 'VIP & BATTLE PASS • 尊榮特權', title: '開通 VIP 享 1.5x 經驗與金幣加成', desc: '立即解鎖賽季 30 級黃金軌道、每日星鑽津貼與商城 9 折優惠！', targetTab: 'vip' }
+    ];
+
+    const AI_NAMES_BLUE = ['FrostByte_TW', 'NovaStrike', 'AegisGuard', 'CyberKestrel'];
+    const AI_NAMES_RED = ['ShadowViper', 'CrimsonWolf', 'NyxPhantom', 'TitanSlayer', 'ZeroGravity'];
+
+    // =========================================================================
+    // 2. Web Audio API 程序化音效合成器
+    // =========================================================================
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+      }
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+      playShoot(weaponId) {
+        if (!gameState.settings.sound) return;
+        this.init();
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        if (weaponId === 'valkyrie') {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(980, now);
+          osc.frequency.exponentialRampToValueAtTime(85, now + 0.3);
+          gain.gain.setValueAtTime(0.28, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+        } else if (weaponId === 'kraken12') {
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(220, now);
+          osc.frequency.exponentialRampToValueAtTime(40, now + 0.25);
+          gain.gain.setValueAtTime(0.32, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+        } else if (weaponId === 'phantom') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(700, now);
+          osc.frequency.exponentialRampToValueAtTime(190, now + 0.08);
+          gain.gain.setValueAtTime(0.16, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+        } else {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(540, now);
+          osc.frequency.exponentialRampToValueAtTime(110, now + 0.13);
+          gain.gain.setValueAtTime(0.2, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        }
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.33);
+      }
+      playHit(isHeadshot) {
+        if (!gameState.settings.sound) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(isHeadshot ? 1560 : 860, now);
+        osc.frequency.exponentialRampToValueAtTime(isHeadshot ? 2200 : 600, now + 0.07);
+        gain.gain.setValueAtTime(isHeadshot ? 0.28 : 0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.09);
+      }
+      playKill() {
+        if (!gameState.settings.sound) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(660, now);
+        osc.frequency.setValueAtTime(990, now + 0.08);
+        gain.gain.setValueAtTime(0.22, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.24);
+      }
+      playReload() {
+        if (!gameState.settings.sound) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(340, now);
+        osc.frequency.setValueAtTime(560, now + 0.12);
+        gain.gain.setValueAtTime(0.15, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.25);
+      }
+      playUiClick() {
+        if (!gameState.settings.sound) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(780, now);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.06);
+      }
+    }
+    const sfx = new SoundEngine();
+
+    // =========================================================================
+    // 3. 玩家持久化資料管理 (LocalStorage)
+    // =========================================================================
+    const STORAGE_KEY = 'apex_vanguard_5v5_save_v1';
+    const ACCOUNTS_KEY = 'apex_vanguard_5v5_accounts_v1';
+
+    function createDefaultPlayerData() {
+      return {
+        isLoggedIn: false,
+        username: 'guest',
+        email: '',
+        nickname: '訪客先鋒',
+        title: '星際新兵',
+        avatar: '🧑‍🚀',
+        credits: 2000,
+        gems: 150,
+        tokens: 50,
+        vipTier: 'free', // 'free' | 'monthly' | 'lifetime'
+        vipLastClaimDate: '',
+        level: 1,
+        xp: 120,
+        rankPoints: 200,
+        seasonPassPremium: false,
+        claimedFreePass: [],
+        claimedPremPass: [],
+        ownedWeapons: ['vx9'],
+        equippedWeapon: 'vx9',
+        ownedSkins: {
+          vx9: ['default'],
+          kraken12: ['default'],
+          valkyrie: ['default'],
+          phantom: ['default']
+        },
+        equippedSkins: {
+          vx9: 'default',
+          kraken12: 'default',
+          valkyrie: 'default',
+          phantom: 'default'
+        },
+        consumables: {
+          armor: 1,
+          xp: 1,
+          revive: 0
+        },
+        selectedMode: 'tdm_5v5',
+        selectedMap: 'neon_station',
+        lastGachaDate: '',
+        stats: {
+          totalKills: 0,
+          totalHeadshots: 0,
+          pvpWins: 0,
+          mvpCount: 0
+        },
+        missions: [
+          { id: 'm1', title: '團隊先鋒：完成 1 場 5v5 對戰', type: 'pvp_matches', target: 1, progress: 0, rewardCredits: 800, rewardXp: 350, rewardTokens: 30, claimed: false },
+          { id: 'm2', title: '戰場收割：在對戰中累計擊殺 10 名敵人', type: 'kills', target: 10, progress: 0, rewardCredits: 1000, rewardXp: 400, rewardTokens: 35, claimed: false },
+          { id: 'm3', title: '精準神射：達成 3 次爆頭擊殺', type: 'headshots', target: 3, progress: 0, rewardCredits: 900, rewardXp: 350, rewardTokens: 40, claimed: false },
+          { id: 'm4', title: '凱旋榮耀：贏得 1 場 5v5 對戰勝利', type: 'pvp_wins', target: 1, progress: 0, rewardCredits: 1200, rewardXp: 500, rewardTokens: 50, claimed: false },
+          { id: 'm5', title: '全場焦點：獲得 1 次全場 MVP 榮譽', type: 'mvp', target: 1, progress: 0, rewardCredits: 1500, rewardXp: 600, rewardTokens: 60, claimed: false },
+          { id: 'm6', title: '軍火收藏家：解鎖 2 把以上主戰武器', type: 'weapons', target: 2, progress: 1, rewardCredits: 1000, rewardXp: 450, rewardTokens: 35, claimed: false }
+        ],
+        settings: {
+          sensitivity: 1.0,
+          particles: true,
+          sound: true
+        }
+      };
+    }
+
+    let gameState = loadGameState();
+
+    function loadGameState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          return Object.assign(createDefaultPlayerData(), JSON.parse(raw));
+        }
+      } catch (e) {
+        console.warn('讀取存檔失敗', e);
+      }
+      return createDefaultPlayerData();
+    }
+
+    function saveGameState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(gameState));
+        if (gameState.isLoggedIn && gameState.username !== 'guest') {
+          const accs = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || '{}');
+          if (accs[gameState.username]) {
+            accs[gameState.username].data = gameState;
+            localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accs));
+          }
+        }
+      } catch (e) {
+        console.warn('儲存進度失敗', e);
+      }
+    }
+
+    function ensureDemoAccount() {
+      const accs = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || '{}');
+      if (!accs['Commander_TW']) {
+        const demo = createDefaultPlayerData();
+        demo.isLoggedIn = true;
+        demo.username = 'Commander_TW';
+        demo.email = 'commander@apexvanguard.tw';
+        demo.nickname = '台灣星際指揮官';
+        demo.avatar = '🐉';
+        demo.credits = 6800;
+        demo.gems = 880;
+        demo.tokens = 120;
+        demo.ownedWeapons = ['vx9', 'kraken12', 'valkyrie'];
+        accs['Commander_TW'] = { password: '123456', data: demo };
+        localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accs));
+      }
+    }
+    ensureDemoAccount();
+
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const div = document.createElement('div');
+      const colors = {
+        info: 'border-cyan-400 text-cyan-200 bg-slate-900/95',
+        success: 'border-emerald-400 text-emerald-200 bg-emerald-950/95',
+        gold: 'border-amber-400 text-amber-200 bg-amber-950/95',
+        error: 'border-rose-400 text-rose-200 bg-rose-950/95'
+      };
+      div.className = `toast-item px-4 py-2.5 rounded-xl border text-xs font-bold shadow-xl backdrop-blur-md ${colors[type] || colors.info}`;
+      div.textContent = msg;
+      container.appendChild(div);
+      setTimeout(() => {
+        div.style.opacity = '0';
+        div.style.transition = 'opacity 0.25s';
+        setTimeout(() => div.remove(), 260);
+      }, 2800);
+    }
+
+    // =========================================================================
+    // 4. 單一共享 Three.js WebGLRenderer 與雙場景 (Lobby + 5v5 Combat)
+    // =========================================================================
+    let renderer, lobbyScene, lobbyCamera, combatScene, combatCamera;
+    let activeEngineMode = 'lobby'; // 'lobby' | 'gameplay'
+
+    // 大廳展示台物件
+    let lobbyPlatformGroup, lobbyWeaponMesh, lobbyDroneGroup, lobbyParticles;
+    let lobbyDrag = { active: false, lastX: 0, rotY: Math.PI * 0.35 };
+
+    // 實戰 3D 物件與陣列
+    let fpWeaponGroup, fpMuzzleLight;
+    let mapColliders = [];
+    let combatants = []; // 5v5 玩家 + 4 藍隊 AI + 5 紅隊 AI
+    let pveEnemies = []; // 生存與靶場模式目標
+    let pickups = [];
+    let tracerLines = [];
+
+    function initThreeEngine() {
+      const canvas = document.getElementById('gameCanvas');
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+      setupLobbyScene();
+      setupCombatScene();
+
+      window.addEventListener('resize', onWindowResize);
+
+      // 大廳展示台 360° 拖曳旋轉互動
+      canvas.addEventListener('mousedown', (e) => {
+        if (activeEngineMode === 'lobby') {
+          lobbyDrag.active = true;
+          lobbyDrag.lastX = e.clientX;
+        }
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (activeEngineMode === 'lobby' && lobbyDrag.active) {
+          const dx = e.clientX - lobbyDrag.lastX;
+          lobbyDrag.lastX = e.clientX;
+          lobbyDrag.rotY += dx * 0.012;
+        }
+      });
+      window.addEventListener('mouseup', () => {
+        lobbyDrag.active = false;
+      });
+    }
+
+    function onWindowResize() {
+      if (!renderer) return;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      renderer.setSize(w, h);
+      if (lobbyCamera) {
+        lobbyCamera.aspect = w / h;
+        lobbyCamera.updateProjectionMatrix();
+      }
+      if (combatCamera) {
+        combatCamera.aspect = w / h;
+        combatCamera.updateProjectionMatrix();
+      }
+    }
+
+    // 建構精緻 3D 武器模型
+    function build3DWeaponModel(weaponId, skinId) {
+      const skin = SKINS_DB.find(s => s.id === skinId) || SKINS_DB[0];
+      const group = new THREE.Group();
+
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: skin.bodyColor,
+        metalness: skin.metalness,
+        roughness: skin.roughness
+      });
+      const glowMat = new THREE.MeshStandardMaterial({
+        color: skin.accentColor,
+        emissive: skin.accentColor,
+        emissiveIntensity: 1.45,
+        metalness: 0.3,
+        roughness: 0.2
+      });
+      const darkMetal = new THREE.MeshStandardMaterial({
+        color: 0x090d16,
+        metalness: 0.85,
+        roughness: 0.25
+      });
+
+      if (weaponId === 'valkyrie') {
+        const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 0.92), bodyMat);
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 1.15, 12), darkMetal);
+        barrel.rotation.x = Math.PI / 2;
+        barrel.position.set(0, 0.03, -0.85);
+        const railGlow = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 1.05), glowMat);
+        railGlow.position.set(0, 0.07, -0.75);
+        const scopeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.042, 0.45, 16), darkMetal);
+        scopeTube.rotation.x = Math.PI / 2;
+        scopeTube.position.set(0, 0.16, -0.1);
+        const scopeLens = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.02, 16), glowMat);
+        scopeLens.rotation.x = Math.PI / 2;
+        scopeLens.position.set(0, 0.16, -0.33);
+        const stock = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.16, 0.45), bodyMat);
+        stock.position.set(0, -0.02, 0.62);
+        group.add(receiver, barrel, railGlow, scopeTube, scopeLens, stock);
+      } else if (weaponId === 'kraken12') {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.82), bodyMat);
+        const topBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.78, 12), darkMetal);
+        topBarrel.rotation.x = Math.PI / 2;
+        topBarrel.position.set(0, 0.06, -0.68);
+        const botTube = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.72, 12), glowMat);
+        botTube.rotation.x = Math.PI / 2;
+        botTube.position.set(0, -0.03, -0.64);
+        const pump = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.13, 0.34), bodyMat);
+        pump.position.set(0, -0.03, -0.52);
+        group.add(body, topBarrel, botTube, pump);
+      } else if (weaponId === 'phantom') {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.19, 0.62), bodyMat);
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.35, 12), darkMetal);
+        barrel.rotation.x = Math.PI / 2;
+        barrel.position.set(0, 0.02, -0.45);
+        const coreStrip = new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.045, 0.48), glowMat);
+        coreStrip.position.set(0, 0.03, -0.05);
+        const mag = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.32, 0.11), glowMat);
+        mag.position.set(0, -0.22, -0.12);
+        mag.rotation.x = 0.2;
+        group.add(body, barrel, coreStrip, mag);
+      } else {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, 0.8), bodyMat);
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.55, 12), darkMetal);
+        barrel.rotation.x = Math.PI / 2;
+        barrel.position.set(0, 0.03, -0.62);
+        const glowCore = new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.038, 0.58), glowMat);
+        glowCore.position.set(0, 0.04, -0.1);
+        const holoSight = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.16), darkMetal);
+        holoSight.position.set(0, 0.14, -0.05);
+        const holoGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 0.06), glowMat);
+        holoGlass.position.set(0, 0.15, -0.05);
+        const mag = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.28, 0.14), bodyMat);
+        mag.position.set(0, -0.2, -0.15);
+        mag.rotation.x = 0.18;
+        group.add(body, barrel, glowCore, holoSight, holoGlass, mag);
+      }
+      return group;
+    }
+
+    // 建立大廳 3D 展示台 + 伴飛戰術無人機
+    function setupLobbyScene() {
+      lobbyScene = new THREE.Scene();
+      lobbyScene.background = new THREE.Color(0x050811);
+      lobbyScene.fog = new THREE.FogExp2(0x050811, 0.042);
+
+      lobbyCamera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+      lobbyCamera.position.set(0, 1.35, 3.7);
+      lobbyCamera.lookAt(0, 0.35, 0);
+
+      lobbyScene.add(new THREE.AmbientLight(0x94a3b8, 0.85));
+
+      const keyLight = new THREE.PointLight(0x00f0ff, 2.5, 16);
+      keyLight.position.set(2.5, 3.2, 2.5);
+      lobbyScene.add(keyLight);
+
+      const rimLight = new THREE.PointLight(0xa855f7, 2.2, 16);
+      rimLight.position.set(-2.8, 2.2, -2.0);
+      lobbyScene.add(rimLight);
+
+      // 全息地板網格
+      const grid = new THREE.GridHelper(24, 24, 0x00f0ff, 0x1e293b);
+      grid.position.y = -0.65;
+      grid.material.opacity = 0.28;
+      grid.material.transparent = true;
+      lobbyScene.add(grid);
+
+      // 旋轉全息底座
+      lobbyPlatformGroup = new THREE.Group();
+      lobbyPlatformGroup.position.set(0, -0.55, 0);
+
+      const baseDisc = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.38, 1.58, 0.14, 48),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.9, roughness: 0.2 })
+      );
+      lobbyPlatformGroup.add(baseDisc);
+
+      const ring1 = new THREE.Mesh(
+        new THREE.TorusGeometry(1.44, 0.024, 16, 64),
+        new THREE.MeshBasicMaterial({ color: 0x00f0ff })
+      );
+      ring1.rotation.x = Math.PI / 2;
+      ring1.position.y = 0.08;
+      lobbyPlatformGroup.add(ring1);
+
+      const ring2 = new THREE.Mesh(
+        new THREE.TorusGeometry(1.12, 0.015, 16, 64),
+        new THREE.MeshBasicMaterial({ color: 0xa855f7 })
+      );
+      ring2.rotation.x = Math.PI / 2;
+      ring2.position.y = 0.12;
+      lobbyPlatformGroup.add(ring2);
+
+      lobbyScene.add(lobbyPlatformGroup);
+
+      // 3D 伴飛戰術無人機
+      lobbyDroneGroup = new THREE.Group();
+      const droneCore = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.18, 1),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.2 })
+      );
+      const droneEye = new THREE.Mesh(
+        new THREE.SphereGeometry(0.07, 12, 12),
+        new THREE.MeshBasicMaterial({ color: 0x00f0ff })
+      );
+      droneEye.position.z = 0.14;
+      const droneWingL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.03, 0.1), new THREE.MeshBasicMaterial({ color: 0xa855f7 }));
+      droneWingL.position.x = -0.22;
+      const droneWingR = droneWingL.clone();
+      droneWingR.position.x = 0.22;
+      lobbyDroneGroup.add(droneCore, droneEye, droneWingL, droneWingR);
+      lobbyDroneGroup.position.set(1.35, 1.05, -0.3);
+      lobbyScene.add(lobbyDroneGroup);
+
+      // 浮空星塵粒子
+      const pCount = 260;
+      const pGeo = new THREE.BufferGeometry();
+      const pPos = new Float32Array(pCount * 3);
+      for (let i = 0; i < pCount * 3; i += 3) {
+        pPos[i] = (Math.random() - 0.5) * 14;
+        pPos[i + 1] = (Math.random() - 0.2) * 8;
+        pPos[i + 2] = (Math.random() - 0.5) * 12;
+      }
+      pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+      lobbyParticles = new THREE.Points(pGeo, new THREE.PointsMaterial({ color: 0x38bdf8, size: 0.055, transparent: true, opacity: 0.75 }));
+      lobbyScene.add(lobbyParticles);
+
+      refreshLobby3DWeapon();
+    }
+
+    function refreshLobby3DWeapon() {
+      if (!lobbyScene) return;
+      if (lobbyWeaponMesh) lobbyScene.remove(lobbyWeaponMesh);
+      const wId = gameState.equippedWeapon;
+      const sId = gameState.equippedSkins[wId] || 'default';
+      lobbyWeaponMesh = build3DWeaponModel(wId, sId);
+      lobbyWeaponMesh.scale.set(1.55, 1.55, 1.55);
+      lobbyWeaponMesh.position.set(0, 0.42, 0.2);
+      lobbyWeaponMesh.rotation.y = lobbyDrag.rotY;
+      lobbyScene.add(lobbyWeaponMesh);
+    }
+
+    // =========================================================================
+    // 5. 大廳分頁、商店、任務、VIP 與付款結帳邏輯
+    // =========================================================================
+    let currentBannerIdx = 0;
+    let selectedArmorySkinWeapon = 'vx9';
+    let selectedRegAvatarIcon = '🧑‍🚀';
+    let pendingCheckoutItem = null;
+    let selectedPayMethod = 'card';
+
+    function switchLobbyTab(tabName) {
+      sfx.playUiClick();
+      document.querySelectorAll('.lobby-tab').forEach(el => el.classList.add('hidden'));
+      const target = document.getElementById(`tab-${tabName}`);
+      if (target) target.classList.remove('hidden');
+
+      document.querySelectorAll('.nav-tab-btn').forEach(btn => {
+        const isCurrent = btn.dataset.tab === tabName;
+        btn.className = isCurrent
+          ? 'nav-tab-btn px-3 py-1.5 rounded-xl text-xs lg:text-sm font-bold transition flex items-center gap-1.5 whitespace-nowrap bg-cyan-500/25 text-cyan-300 border border-cyan-400/60'
+          : 'nav-tab-btn px-3 py-1.5 rounded-xl text-xs lg:text-sm font-bold transition flex items-center gap-1.5 whitespace-nowrap text-slate-300 hover:bg-white/10 border border-transparent';
+      });
+
+      if (lobbyWeaponMesh) lobbyWeaponMesh.visible = (tabName === 'home');
+      if (lobbyDroneGroup) lobbyDroneGroup.visible = (tabName === 'home');
+      refreshAllUI();
+    }
+
+    function setBanner(idx) {
+      currentBannerIdx = idx;
+      const b = BANNERS_DATA[idx];
+      document.getElementById('banner-tag').textContent = b.tag;
+      document.getElementById('banner-title').textContent = b.title;
+      document.getElementById('banner-desc').textContent = b.desc;
+      const dots = document.getElementById('banner-dots').children;
+      for (let i = 0; i < dots.length; i++) {
+        dots[i].className = i === idx ? 'w-4 h-1.5 rounded-full bg-cyan-400 transition' : 'w-1.5 h-1.5 rounded-full bg-slate-600 transition';
+      }
+    }
+
+    function handleBannerClick() {
+      switchLobbyTab(BANNERS_DATA[currentBannerIdx].targetTab);
+    }
+
+    setInterval(() => {
+      if (activeEngineMode === 'lobby') setBanner((currentBannerIdx + 1) % BANNERS_DATA.length);
+    }, 5500);
+
+    function cycleEquippedWeapon(dir) {
+      sfx.playUiClick();
+      const owned = gameState.ownedWeapons;
+      const idx = owned.indexOf(gameState.equippedWeapon);
+      gameState.equippedWeapon = owned[(idx + dir + owned.length) % owned.length];
+      saveGameState();
+      refreshLobby3DWeapon();
+      refreshAllUI();
+    }
+
+    function cycleEquippedSkin() {
+      sfx.playUiClick();
+      const wId = gameState.equippedWeapon;
+      const skins = gameState.ownedSkins[wId] || ['default'];
+      if (skins.length <= 1) {
+        showToast('此武器尚未解鎖其他塗裝，可前往軍火商店購買！', 'info');
+        return;
+      }
+      const cur = gameState.equippedSkins[wId] || 'default';
+      const next = skins[(skins.indexOf(cur) + 1) % skins.length];
+      gameState.equippedSkins[wId] = next;
+      saveGameState();
+      refreshLobby3DWeapon();
+      refreshAllUI();
+      const skinObj = SKINS_DB.find(s => s.id === next);
+      showToast(`已套用塗裝：【${skinObj.name}】`, 'success');
+    }
+
+    function getVipInfo() {
+      const map = {
+        free: { label: 'FREE', title: '一般會員', mult: 1.0, dailyGems: 0, discount: 1.0, badgeClass: 'bg-slate-700 text-slate-300' },
+        monthly: { label: 'VIP 1.5X', title: '月卡：星際先鋒 VIP', mult: 1.5, dailyGems: 60, discount: 0.9, badgeClass: 'bg-cyan-500/30 text-cyan-200 border border-cyan-400' },
+        lifetime: { label: '👑 SUPREME', title: '終身尊爵：星際統帥', mult: 1.5, dailyGems: 150, discount: 0.9, badgeClass: 'bg-gradient-to-r from-amber-400 to-purple-500 text-slate-950 font-black' }
+      };
+      return map[gameState.vipTier] || map.free;
+    }
+
+    function refreshAllUI() {
+      const mWeapons = gameState.missions.find(m => m.id === 'm6');
+      if (mWeapons) mWeapons.progress = Math.max(mWeapons.progress, gameState.ownedWeapons.length);
+
+      document.getElementById('ui-credits').textContent = gameState.credits.toLocaleString();
+      document.getElementById('ui-gems').textContent = gameState.gems.toLocaleString();
+      document.getElementById('ui-tokens').textContent = gameState.tokens.toLocaleString();
+      document.getElementById('event-token-display').textContent = gameState.tokens.toLocaleString();
+
+      const vip = getVipInfo();
+      document.getElementById('ui-avatar').textContent = gameState.avatar;
+      document.getElementById('ui-nickname').textContent = gameState.nickname;
+      const vipBadge = document.getElementById('ui-vip-badge');
+      vipBadge.textContent = vip.label;
+      vipBadge.className = `px-1.5 py-0.2 text-[10px] font-black rounded ${vip.badgeClass}`;
+
+      gameState.level = Math.min(30, Math.floor(gameState.xp / 500) + 1);
+      const curLvXp = gameState.xp % 500;
+      document.getElementById('ui-level').textContent = `LV.${gameState.level}`;
+      document.getElementById('ui-xp-bar').style.width = `${(curLvXp / 500) * 100}%`;
+      document.getElementById('btn-auth-trigger').textContent = gameState.isLoggedIn ? '切換帳號' : '登入 / 註冊';
+
+      const eqW = WEAPONS_DB.find(w => w.id === gameState.equippedWeapon) || WEAPONS_DB[0];
+      const eqS = SKINS_DB.find(s => s.id === (gameState.equippedSkins[eqW.id] || 'default')) || SKINS_DB[0];
+      document.getElementById('showcase-weapon-type').textContent = eqW.type;
+      document.getElementById('showcase-skin-name').textContent = eqS.name;
+      document.getElementById('showcase-weapon-name').textContent = eqW.name;
+
+      document.getElementById('stat-dmg-val').textContent = eqW.stats.dmg;
+      document.getElementById('stat-dmg-bar').style.width = `${eqW.stats.dmg}%`;
+      document.getElementById('stat-rof-val').textContent = eqW.stats.rof;
+      document.getElementById('stat-rof-bar').style.width = `${eqW.stats.rof}%`;
+      document.getElementById('stat-acc-val').textContent = eqW.stats.acc;
+      document.getElementById('stat-acc-bar').style.width = `${eqW.stats.acc}%`;
+      document.getElementById('stat-mag-val').textContent = eqW.magSize;
+      document.getElementById('stat-mag-bar').style.width = `${eqW.stats.mag}%`;
+
+      document.getElementById('lobby-item-armor').textContent = `x${gameState.consumables.armor}`;
+      document.getElementById('lobby-item-xp').textContent = `x${gameState.consumables.xp}`;
+      document.getElementById('lobby-item-revive').textContent = `x${gameState.consumables.revive}`;
+
+      const curMode = MODES_DB.find(m => m.id === gameState.selectedMode) || MODES_DB[0];
+      const curMap = MAPS_DB.find(m => m.id === gameState.selectedMap) || MAPS_DB[0];
+      document.getElementById('selected-mode-label').textContent = curMode.name;
+      document.getElementById('selected-mode-tag').textContent = curMode.tag;
+      document.getElementById('selected-map-label').textContent = curMap.name;
+      document.getElementById('selected-mode-desc').textContent = curMode.desc;
+
+      const hasClaimable = gameState.missions.some(m => !m.claimed && m.progress >= m.target);
+      document.getElementById('mission-badge').classList.toggle('hidden', !hasClaimable);
+
+      renderQuickMissions();
+      renderArmory();
+      renderMissionsTab();
+      renderSeasonPassTab();
+      renderEventShopTab();
+      renderVipTab();
+      renderProfileTab();
+    }
+
+    function renderQuickMissions() {
+      const container = document.getElementById('lobby-quick-missions');
+      container.innerHTML = gameState.missions.slice(0, 3).map(m => {
+        const pct = Math.min(100, Math.round((m.progress / m.target) * 100));
+        const canClaim = !m.claimed && m.progress >= m.target;
+        return `
+          <div class="p-2.5 rounded-xl bg-slate-900/85 border ${canClaim ? 'border-emerald-400' : 'border-slate-700/70'}">
+            <div class="flex justify-between items-start gap-2 text-xs">
+              <span class="font-bold text-slate-200 leading-snug">${m.title}</span>
+              <span class="font-orbitron text-[11px] text-cyan-300 shrink-0">${Math.min(m.progress, m.target)}/${m.target}</span>
+            </div>
+            <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden my-1.5">
+              <div class="h-full ${m.claimed ? 'bg-slate-600' : 'bg-gradient-to-r from-cyan-400 to-emerald-400'}" style="width:${pct}%"></div>
+            </div>
+            <div class="flex justify-between items-center text-[10px]">
+              <span class="text-amber-300">🪙${m.rewardCredits} • ✨${m.rewardXp}XP</span>
+              ${m.claimed
+                ? '<span class="text-slate-500 font-bold">已領取</span>'
+                : canClaim
+                  ? `<button onclick="claimMission('${m.id}')" class="px-2 py-0.5 rounded bg-emerald-400 text-slate-950 font-black animate-pulse">領取</button>`
+                  : '<span class="text-slate-400">進行中</span>'}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderArmory() {
+      const vip = getVipInfo();
+      document.getElementById('vip-discount-tag').classList.toggle('hidden', vip.discount >= 1.0);
+
+      document.getElementById('armory-weapons-grid').innerHTML = WEAPONS_DB.map(w => {
+        const owned = gameState.ownedWeapons.includes(w.id);
+        const equipped = gameState.equippedWeapon === w.id;
+        const finalPrice = Math.round(w.price * vip.discount);
+        return `
+          <div class="glass-card rounded-2xl p-4 flex flex-col justify-between ${equipped ? 'border-cyan-400 shadow-[0_0_20px_rgba(0,240,255,0.2)]' : ''}">
+            <div>
+              <div class="flex justify-between items-center mb-1.5">
+                <span class="px-2 py-0.5 rounded bg-slate-800 text-cyan-300 text-[10px] font-bold">按鍵 [${w.slot}]</span>
+                <span class="text-[11px] text-purple-300 font-bold">${w.type}</span>
+              </div>
+              <h4 class="font-orbitron text-sm font-black text-white">${w.name}</h4>
+              <p class="text-xs text-slate-400 mt-1 leading-relaxed">${w.desc}</p>
+              <div class="mt-3 pt-2.5 border-t border-slate-700/60 grid grid-cols-2 gap-1 text-[11px] text-slate-300">
+                <span>傷害：<b class="text-cyan-300">${w.damage}${w.pellets > 1 ? 'x' + w.pellets : ''}</b></span>
+                <span>彈匣：<b class="text-amber-300">${w.magSize}</b></span>
+              </div>
+            </div>
+            <div class="mt-4">
+              ${equipped
+                ? `<button disabled class="w-full py-2 rounded-xl bg-cyan-500/20 border border-cyan-400 text-cyan-300 font-black text-xs">✔ 目前已裝備</button>`
+                : owned
+                  ? `<button onclick="equipWeapon('${w.id}')" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-cyan-500 text-white hover:text-slate-950 font-black text-xs transition">立即裝備</button>`
+                  : `<button onclick="buyWeapon('${w.id}', ${finalPrice})" class="w-full py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-black text-xs hover:brightness-110 transition">🪙 ${finalPrice.toLocaleString()} 購買解鎖</button>`}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('skin-weapon-selector').innerHTML = WEAPONS_DB.map(w => `
+        <button onclick="selectedArmorySkinWeapon='${w.id}'; renderArmory();" class="px-2.5 py-1 rounded-lg text-xs font-bold transition ${selectedArmorySkinWeapon === w.id ? 'bg-purple-500 text-white' : 'bg-slate-800 text-slate-400 hover:text-white'}">
+          ${w.name.split(' ')[0]}
+        </button>
+      `).join('');
+
+      const targetW = selectedArmorySkinWeapon;
+      const ownedSkinsForW = gameState.ownedSkins[targetW] || ['default'];
+      const eqSkinForW = gameState.equippedSkins[targetW] || 'default';
+
+      document.getElementById('armory-skins-grid').innerHTML = SKINS_DB.map(s => {
+        const owned = ownedSkinsForW.includes(s.id);
+        const equipped = eqSkinForW === s.id;
+        const hexColor = '#' + s.accentColor.toString(16).padStart(6, '0');
+        const finalPrice = Math.round(s.price * vip.discount);
+        return `
+          <div class="glass-card rounded-2xl p-4 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span class="w-6 h-6 rounded-full border border-white/30" style="background:${hexColor}; box-shadow: 0 0 12px ${hexColor};"></span>
+                <span class="text-[10px] font-bold text-slate-400">${s.eventOnly ? '活動限定' : '光澤塗裝'}</span>
+              </div>
+              <h4 class="text-sm font-black text-white">${s.name}</h4>
+              <p class="text-xs text-slate-400 mt-1">${s.desc}</p>
+            </div>
+            <div class="mt-4">
+              ${equipped
+                ? `<button disabled class="w-full py-2 rounded-xl bg-purple-500/25 border border-purple-400 text-purple-200 font-black text-xs">✔ 已套用</button>`
+                : owned
+                  ? `<button onclick="equipSkin('${targetW}', '${s.id}')" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-purple-500 text-white font-black text-xs transition">套用塗裝</button>`
+                  : s.eventOnly
+                    ? `<button onclick="switchLobbyTab('event')" class="w-full py-2 rounded-xl bg-purple-900/60 border border-purple-400/50 text-purple-200 font-bold text-xs">前往活動兌換</button>`
+                    : `<button onclick="buySkin('${targetW}', '${s.id}', ${finalPrice}, '${s.currency}')" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-cyan-500 hover:text-slate-950 border border-slate-600 text-white font-black text-xs transition">
+                        ${s.currency === 'gems' ? '💎' : '🪙'} ${finalPrice} 購買
+                      </button>`}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('armory-consumables-grid').innerHTML = CONSUMABLES_DB.map(c => {
+        const count = gameState.consumables[c.id] || 0;
+        const price = Math.round(c.price * vip.discount);
+        return `
+          <div class="glass-card rounded-2xl p-4 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-12 h-12 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center text-2xl shrink-0">${c.icon}</div>
+              <div>
+                <div class="flex items-center gap-2">
+                  <h4 class="text-sm font-black text-white">${c.name}</h4>
+                  <span class="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-orbitron text-[10px] font-bold">持有: ${count}</span>
+                </div>
+                <p class="text-xs text-slate-400 mt-0.5">${c.desc}</p>
+              </div>
+            </div>
+            <button onclick="buyConsumable('${c.id}', ${price})" class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shrink-0 transition">
+              🪙 ${price}
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function buyWeapon(wId, price) {
+      if (gameState.credits < price) return showToast('星際金幣不足！', 'error');
+      gameState.credits -= price;
+      gameState.ownedWeapons.push(wId);
+      gameState.equippedWeapon = wId;
+      sfx.playUiClick();
+      saveGameState();
+      refreshLobby3DWeapon();
+      refreshAllUI();
+      showToast('購買成功並已自動裝備新武器！', 'success');
+    }
+
+    function equipWeapon(wId) {
+      gameState.equippedWeapon = wId;
+      sfx.playUiClick();
+      saveGameState();
+      refreshLobby3DWeapon();
+      refreshAllUI();
+    }
+
+    function buySkin(wId, sId, price, currency) {
+      if (currency === 'gems') {
+        if (gameState.gems < price) return showToast('星鑽餘額不足！', 'error');
+        gameState.gems -= price;
+      } else {
+        if (gameState.credits < price) return showToast('星際金幣不足！', 'error');
+        gameState.credits -= price;
+      }
+      if (!gameState.ownedSkins[wId]) gameState.ownedSkins[wId] = ['default'];
+      gameState.ownedSkins[wId].push(sId);
+      gameState.equippedSkins[wId] = sId;
+      gameState.equippedWeapon = wId;
+      sfx.playUiClick();
+      saveGameState();
+      refreshLobby3DWeapon();
+      refreshAllUI();
+      showToast('塗裝解鎖並套用成功！', 'success');
+    }
+
+    function equipSkin(wId, sId) {
+      gameState.equippedSkins[wId] = sId;
+      gameState.equippedWeapon = wId;
+      sfx.playUiClick();
+      saveGameState();
+      refreshLobby3DWeapon();
+      refreshAllUI();
+    }
+
+    function buyConsumable(cId, price) {
+      if (gameState.credits < price) return showToast('星際金幣不足！', 'error');
+      gameState.credits -= price;
+      gameState.consumables[cId] = (gameState.consumables[cId] || 0) + 1;
+      sfx.playUiClick();
+      saveGameState();
+      refreshAllUI();
+      showToast('已購入戰術補給晶片！', 'success');
+    }
+
+    function renderMissionsTab() {
+      document.getElementById('missions-list-container').innerHTML = gameState.missions.map(m => {
+        const pct = Math.min(100, Math.round((m.progress / m.target) * 100));
+        const canClaim = !m.claimed && m.progress >= m.target;
+        return `
+          <div class="glass-card rounded-2xl p-4 flex flex-col justify-between ${canClaim ? 'border-emerald-400' : ''}">
+            <div>
+              <div class="flex justify-between items-center mb-1.5">
+                <span class="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px] font-bold">對戰任務</span>
+                <span class="font-orbitron text-xs font-bold text-slate-300">${Math.min(m.progress, m.target)} / ${m.target}</span>
+              </div>
+              <h4 class="text-sm font-black text-white">${m.title}</h4>
+              <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden my-3">
+                <div class="h-full bg-gradient-to-r from-cyan-400 to-purple-500" style="width:${pct}%"></div>
+              </div>
+            </div>
+            <div class="flex items-center justify-between pt-2 border-t border-slate-700/60">
+              <div class="text-xs font-bold text-amber-300">🪙 ${m.rewardCredits} &nbsp; ✨ ${m.rewardXp} XP &nbsp; ⚛️ ${m.rewardTokens}</div>
+              ${m.claimed
+                ? '<span class="px-3 py-1 rounded-lg bg-slate-800 text-slate-500 text-xs font-bold">已領取</span>'
+                : canClaim
+                  ? `<button onclick="claimMission('${m.id}')" class="px-3.5 py-1.5 rounded-xl bg-emerald-400 text-slate-950 font-black text-xs shadow">領取獎勵</button>`
+                  : '<span class="text-xs text-slate-400">進行中</span>'}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function claimMission(mId) {
+      const m = gameState.missions.find(item => item.id === mId);
+      if (!m || m.claimed || m.progress < m.target) return;
+      m.claimed = true;
+      gameState.credits += m.rewardCredits;
+      gameState.xp += m.rewardXp;
+      gameState.tokens += m.rewardTokens;
+      sfx.playUiClick();
+      saveGameState();
+      refreshAllUI();
+      showToast(`領取任務獎勵：+${m.rewardCredits} 金幣, +${m.rewardXp} XP！`, 'gold');
+    }
+
+    function claimAllMissions() {
+      let count = 0;
+      gameState.missions.forEach(m => {
+        if (!m.claimed && m.progress >= m.target) {
+          m.claimed = true;
+          gameState.credits += m.rewardCredits;
+          gameState.xp += m.rewardXp;
+          gameState.tokens += m.rewardTokens;
+          count++;
+        }
+      });
+      if (count === 0) return showToast('目前沒有可領取的完成任務。', 'info');
+      sfx.playUiClick();
+      saveGameState();
+      refreshAllUI();
+      showToast(`已一鍵領取 ${count} 項任務獎勵！`, 'gold');
+    }
+
+    function getRankTier(rp) {
+      if (rp >= 2500) return { name: '星際戰神 SUPREME', icon: '👑' };
+      if (rp >= 1800) return { name: '星環鑽石 I', icon: '💎' };
+      if (rp >= 1200) return { name: '白金指揮官 II', icon: '💠' };
+      if (rp >= 700) return { name: '榮耀黃金 I', icon: '🥇' };
+      if (rp >= 350) return { name: '精銳白銀 II', icon: '🥈' };
+      return { name: '青銅先鋒 III', icon: '🥉' };
+    }
+
+    function renderSeasonPassTab() {
+      const lv = gameState.level;
+      const curXp = gameState.xp % 500;
+      document.getElementById('sp-level').textContent = lv;
+      document.getElementById('sp-xp-text').textContent = `${curXp} / 500 XP`;
+      document.getElementById('sp-xp-bar').style.width = `${(curXp / 500) * 100}%`;
+
+      const rank = getRankTier(gameState.rankPoints);
+      document.getElementById('rank-icon').textContent = rank.icon;
+      document.getElementById('rank-name').textContent = rank.name;
+      document.getElementById('rank-points').textContent = gameState.rankPoints;
+
+      document.getElementById('sp-premium-status').innerHTML = gameState.seasonPassPremium
+        ? `<span class="px-3 py-1.5 rounded-xl bg-amber-500/25 border border-amber-400 text-amber-300 text-xs font-black">👑 VIP 黃金軌道已啟動</span>`
+        : `<button onclick="unlockPremiumPass()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-black text-xs shadow-lg hover:brightness-110 transition">👑 解鎖豪華通行證 (680 💎)</button>`;
+
+      let html = '';
+      for (let i = 1; i <= 30; i++) {
+        const unlocked = lv >= i;
+        const freeClaimed = gameState.claimedFreePass.includes(i);
+        const premClaimed = gameState.claimedPremPass.includes(i);
+        const freeRewardText = i % 5 === 0 ? '⚛️ 40 徽章' : `🪙 ${i * 150} 金幣`;
+        const premRewardText = i % 5 === 0 ? '💎 150 星鑽' : `🪙 ${i * 300} + ⚛️ 25`;
+
+        html += `
+          <div class="glass-card rounded-xl p-3 border ${unlocked ? 'border-cyan-500/50' : 'border-slate-800 opacity-75'}">
+            <div class="flex justify-between items-center mb-2">
+              <span class="font-orbitron text-xs font-black ${unlocked ? 'text-cyan-300' : 'text-slate-500'}">TIER ${i}</span>
+              <span class="text-[10px] ${unlocked ? 'text-emerald-400 font-bold' : 'text-slate-500'}">${unlocked ? '已解鎖' : '未達成'}</span>
+            </div>
+            <div class="space-y-1.5 text-xs">
+              <div class="flex items-center justify-between p-2 rounded-lg bg-slate-900/80">
+                <span>免費：<b>${freeRewardText}</b></span>
+                ${freeClaimed ? '<span class="text-slate-500 text-[11px]">已領</span>' : unlocked ? `<button onclick="claimPassReward(${i}, 'free')" class="px-2 py-0.5 rounded bg-cyan-400 text-slate-950 font-black text-[11px]">領取</button>` : '<span class="text-slate-600 text-[11px]">🔒</span>'}
+              </div>
+              <div class="flex items-center justify-between p-2 rounded-lg bg-amber-950/30 border border-amber-500/30">
+                <span class="text-amber-200">VIP：<b>${premRewardText}</b></span>
+                ${premClaimed ? '<span class="text-slate-500 text-[11px]">已領</span>' : (unlocked && gameState.seasonPassPremium) ? `<button onclick="claimPassReward(${i}, 'prem')" class="px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[11px]">領取</button>` : '<span class="text-amber-500/70 text-[11px]">👑</span>'}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+      document.getElementById('season-pass-tracks').innerHTML = html;
+    }
+
+    function unlockPremiumPass() {
+      if (gameState.seasonPassPremium) return;
+      if (gameState.gems < 680) {
+        showToast('星鑽不足 680 顆！前往 VIP 會員中心補充。', 'error');
+        return switchLobbyTab('vip');
+      }
+      gameState.gems -= 680;
+      gameState.seasonPassPremium = true;
+      sfx.playUiClick();
+      saveGameState();
+      refreshAllUI();
+      showToast('👑 已成功解鎖 S4 豪華賽季通行證！', 'gold');
+    }
+
+    function claimPassReward(tier, track) {
+      if (gameState.level < tier) return;
+      if (track === 'free') {
+        if (gameState.claimedFreePass.includes(tier)) return;
+        gameState.claimedFreePass.push(tier);
+        if (tier % 5 === 0) gameState.tokens += 40;
+        else gameState.credits += tier * 150;
+      } else {
+        if (!gameState.seasonPassPremium || gameState.claimedPremPass.includes(tier)) return;
+        gameState.claimedPremPass.push(tier);
+        if (tier % 5 === 0) gameState.gems += 150;
+        else { gameState.credits += tier * 300; gameState.tokens += 25; }
+      }
+      sfx.playUiClick();
+      saveGameState();
+      refreshAllUI();
+      showToast(`已領取第 ${tier} 級通行證獎勵！`, 'success');
+    }
+
+    // 限時活動軍需箱抽獎
+    let isGachaOpening = false;
+    function openLuckyCrate() {
+      if (isGachaOpening) return;
+      const today = new Date().toDateString();
+      const isFree = gameState.lastGachaDate !== today;
+
+      if (!isFree) {
+        if (gameState.gems < 50) return showToast('今日免費次數已用完，開啟軍需箱需要 50 星鑽！', 'error');
+        gameState.gems -= 50;
+      } else {
+        gameState.lastGachaDate = today;
+      }
+
+      isGachaOpening = true;
+      sfx.playUiClick();
+      refreshAllUI();
+
+      const crateBox = document.getElementById('gacha-crate-box');
+      const gachaIcon = document.getElementById('gacha-icon');
+      const statusTxt = document.getElementById('gacha-status-text');
+      crateBox.style.transform = 'scale(1.12) rotate(8deg)';
+      gachaIcon.textContent = '✨';
+      statusTxt.textContent = 'DECRYPTING SUPPLY...';
+
+      setTimeout(() => {
+        crateBox.style.transform = 'scale(1) rotate(0deg)';
+        isGachaOpening = false;
+
+        const prizes = [
+          { name: '800 星際金幣', apply: () => { gameState.credits += 800; } },
+          { name: '150 顆星鑽', apply: () => { gameState.gems += 150; } },
+          { name: '90 星核徽章', apply: () => { gameState.tokens += 90; } },
+          { name: '300 顆星鑽大獎', apply: () => { gameState.gems += 300; } },
+          { name: '傳說塗裝【極光翡翠】全套', apply: () => {
+            WEAPONS_DB.forEach(w => {
+              if (!gameState.ownedSkins[w.id].includes('aurora_jade')) gameState.ownedSkins[w.id].push('aurora_jade');
+            });
+          }}
+        ];
+        const won = prizes[Math.floor(Math.random() * prizes.length)];
+        won.apply();
+        gachaIcon.textContent = '🎉';
+        statusTxt.textContent = 'REWARD UNLOCKED!';
+        document.getElementById('gacha-result-banner').textContent = `恭喜獲得：【${won.name}】！`;
+        saveGameState();
+        refreshAllUI();
+        showToast(`🎉 軍需箱開啟成功：獲得【${won.name}】！`, 'gold');
+      }, 1200);
+    }
+
+    function renderEventShopTab() {
+      const today = new Date().toDateString();
+      const isFree = gameState.lastGachaDate !== today;
+      document.getElementById('btn-open-gacha').textContent = isFree ? '🎁 每日免費開啟軍需箱 (1/1)' : '💎 消耗 50 星鑽再次開啟軍需箱';
+
+      document.getElementById('event-shop-grid').innerHTML = EVENT_SHOP_DB.map(item => {
+        const ownedAurora = item.type === 'skin' && gameState.ownedSkins.vx9.includes('aurora_jade');
+        const ownedTitle = item.type === 'title' && gameState.title === '星際獵殺者';
+        return `
+          <div class="glass-card rounded-2xl p-4 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-2xl">${item.icon}</span>
+                <span class="px-2 py-0.5 rounded bg-purple-500/25 text-purple-200 font-orbitron text-xs font-bold">⚛️ ${item.cost}</span>
+              </div>
+              <h4 class="text-sm font-black text-white">${item.name}</h4>
+              <p class="text-xs text-slate-400 mt-1">${item.desc}</p>
+            </div>
+            <div class="mt-4">
+              ${(ownedAurora || ownedTitle)
+                ? `<button disabled class="w-full py-2 rounded-xl bg-slate-800 text-slate-500 font-bold text-xs">已擁有此限定獎勵</button>`
+                : `<button onclick="redeemEventItem('${item.id}')" class="w-full py-2 rounded-xl bg-gradient-to-r from-purple-500 to-cyan-500 text-slate-950 font-black text-xs hover:brightness-110 transition">立即兌換</button>`}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function redeemEventItem(itemId) {
+      const item = EVENT_SHOP_DB.find(i => i.id === itemId);
+      if (!item) return;
+      if (gameState.tokens < item.cost) return showToast('星核徽章不足！', 'error');
+      gameState.tokens -= item.cost;
+      if (item.type === 'skin') {
+        WEAPONS_DB.forEach(w => {
+          if (!gameState.ownedSkins[w.id].includes('aurora_jade')) gameState.ownedSkins[w.id].push('aurora_jade');
+          gameState.equippedSkins[w.id] = 'aurora_jade';
+        });
+        refreshLobby3DWeapon();
+      } else if (item.type === 'title') {
+        gameState.title = item.titleName;
+      } else if (item.type === 'gems') {
+        gameState.gems += item.amount;
+      } else if (item.type === 'credits') {
+        gameState.credits += item.amount;
+      }
+      sfx.playUiClick();
+      saveGameState();
+      refreshAllUI();
+      showToast(`兌換成功：【${item.name}】！`, 'gold');
+    }
+
+    function renderVipTab() {
+      const vip = getVipInfo();
+      const statusEl = document.getElementById('vip-panel-status');
+      statusEl.textContent = vip.title;
+      statusEl.className = `px-3 py-1 rounded-full text-xs font-black ${vip.badgeClass}`;
+
+      const claimBtn = document.getElementById('btn-claim-vip-daily');
+      const today = new Date().toDateString();
+      if (vip.dailyGems > 0 && gameState.vipLastClaimDate !== today) {
+        claimBtn.classList.remove('hidden');
+        claimBtn.textContent = `🎁 領取今日 VIP ${vip.dailyGems} 星鑽`;
+      } else {
+        claimBtn.classList.add('hidden');
+      }
+
+      document.getElementById('gem-packs-grid').innerHTML = GEM_PACKS_DB.map(p => `
+        <div onclick="openCheckout('${p.id}', '${p.gems} + ${p.bonus} 星鑽儲值包', ${p.price})" class="glass-card rounded-2xl p-4 text-center cursor-pointer flex flex-col justify-between">
+          <div>
+            <span class="inline-block px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px] font-bold mb-1">${p.tag}</span>
+            <div class="text-3xl my-1">💎</div>
+            <div class="font-orbitron text-lg font-black text-white">${p.gems} 星鑽</div>
+            <div class="text-xs text-amber-300 font-bold">+${p.bonus} 額外加贈</div>
+          </div>
+          <div class="mt-3 py-2 rounded-xl bg-slate-800 border border-cyan-500/40 font-orbitron text-xs font-black text-cyan-200">
+            NT$ ${p.price}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function claimVipDailyGems() {
+      const vip = getVipInfo();
+      const today = new Date().toDateString();
+      if (vip.dailyGems <= 0 || gameState.vipLastClaimDate === today) return;
+      gameState.vipLastClaimDate = today;
+      gameState.gems += vip.dailyGems;
+      sfx.playUiClick();
+      saveGameState();
+      refreshAllUI();
+      showToast(`👑 已領取 VIP 每日津貼：+${vip.dailyGems} 星鑽！`, 'gold');
+    }
+
+    function renderProfileTab() {
+      const vip = getVipInfo();
+      document.getElementById('profile-avatar-lg').textContent = gameState.avatar;
+      document.getElementById('profile-nickname-lg').textContent = `${gameState.nickname} 【${gameState.title}】`;
+      const badge = document.getElementById('profile-vip-lg');
+      badge.textContent = vip.label;
+      badge.className = `px-2 py-0.5 rounded text-xs font-black ${vip.badgeClass}`;
+
+      document.getElementById('profile-account-id').textContent = gameState.isLoggedIn
+        ? `指揮官帳號：${gameState.username} (${gameState.email || '已驗證'})`
+        : '帳號狀態：訪客模式（登入或註冊可永久保存進度與 VIP 特權）';
+
+      document.getElementById('stat-total-kills').textContent = gameState.stats.totalKills;
+      const hsRate = gameState.stats.totalKills > 0 ? Math.round((gameState.stats.totalHeadshots / gameState.stats.totalKills) * 100) : 0;
+      document.getElementById('stat-hs-rate').textContent = `${hsRate}%`;
+      document.getElementById('stat-pvp-wins').textContent = gameState.stats.pvpWins;
+      document.getElementById('stat-mvp-count').textContent = gameState.stats.mvpCount;
+
+      document.getElementById('setting-sens-slider').value = gameState.settings.sensitivity;
+      document.getElementById('setting-sens-val').textContent = `${gameState.settings.sensitivity.toFixed(1)}x`;
+      document.getElementById('setting-particles').checked = gameState.settings.particles;
+      document.getElementById('setting-sound').checked = gameState.settings.sound;
+    }
+
+    function updateSettings() {
+      gameState.settings.sensitivity = parseFloat(document.getElementById('setting-sens-slider').value);
+      gameState.settings.particles = document.getElementById('setting-particles').checked;
+      gameState.settings.sound = document.getElementById('setting-sound').checked;
+      document.getElementById('setting-sens-val').textContent = `${gameState.settings.sensitivity.toFixed(1)}x`;
+      saveGameState();
+    }
+
+    function updatePauseSensitivity() {
+      const val = parseFloat(document.getElementById('pause-sens-slider').value);
+      gameState.settings.sensitivity = val;
+      document.getElementById('pause-sens-val').textContent = `${val.toFixed(1)}x`;
+      saveGameState();
+    }
+
+    function confirmResetSave() {
+      localStorage.removeItem(STORAGE_KEY);
+      gameState = createDefaultPlayerData();
+      saveGameState();
+      refreshLobby3DWeapon();
+      refreshAllUI();
+      showToast('已重置為初始新手存檔！', 'info');
+    }
+
+    // 彈窗控制
+    function openModal(id) {
+      sfx.playUiClick();
+      document.getElementById(id).classList.remove('hidden');
+    }
+    function closeModal(id) {
+      sfx.playUiClick();
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    function openModeMapModal() {
+      document.getElementById('modal-modes-grid').innerHTML = MODES_DB.map(m => {
+        const active = gameState.selectedMode === m.id;
+        return `
+          <div onclick="selectMode('${m.id}')" class="p-3.5 rounded-xl cursor-pointer border transition ${active ? 'bg-rose-500/20 border-rose-400' : 'bg-slate-900/90 border-slate-700 hover:border-slate-500'}">
+            <div class="flex justify-between items-center">
+              <span class="text-sm font-black text-white">${m.name}</span>
+              <span class="px-2 py-0.5 rounded bg-rose-500/30 text-rose-200 text-[10px] font-bold">${m.tag}</span>
+            </div>
+            <p class="text-xs text-slate-400 mt-1">${m.desc}</p>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('modal-maps-grid').innerHTML = MAPS_DB.map(mp => {
+        const active = gameState.selectedMap === mp.id;
+        const hex = '#' + mp.accentColor.toString(16).padStart(6, '0');
+        return `
+          <div onclick="selectMap('${mp.id}')" class="p-3.5 rounded-xl cursor-pointer border transition ${active ? 'bg-cyan-500/20 border-cyan-400' : 'bg-slate-900/90 border-slate-700 hover:border-slate-500'}">
+            <div class="text-[10px] font-orbitron font-bold" style="color:${hex}">${mp.en}</div>
+            <div class="text-sm font-black text-white mt-0.5">${mp.name}</div>
+            <p class="text-[11px] text-slate-400 mt-1">${mp.desc}</p>
+          </div>
+        `;
+      }).join('');
+      openModal('modal-mode-map');
+    }
+
+    function selectMode(modeId) {
+      gameState.selectedMode = modeId;
+      saveGameState();
+      refreshAllUI();
+      openModeMapModal();
+    }
+
+    function selectMap(mapId) {
+      gameState.selectedMap = mapId;
+      saveGameState();
+      refreshAllUI();
+      openModeMapModal();
+    }
+
+    // 登入註冊
+    function openAuthModal() {
+      switchAuthMode('login');
+      openModal('modal-auth');
+    }
+
+    function switchAuthMode(mode) {
+      const isLogin = mode === 'login';
+      document.getElementById('form-login').classList.toggle('hidden', !isLogin);
+      document.getElementById('form-register').classList.toggle('hidden', isLogin);
+      document.getElementById('auth-tab-login').className = isLogin ? 'py-2 rounded-lg bg-cyan-500 text-slate-950 font-black text-xs' : 'py-2 rounded-lg text-slate-300 font-bold text-xs';
+      document.getElementById('auth-tab-register').className = !isLogin ? 'py-2 rounded-lg bg-purple-500 text-white font-black text-xs' : 'py-2 rounded-lg text-slate-300 font-bold text-xs';
+    }
+
+    function fillDemoAccount() {
+      document.getElementById('login-username').value = 'Commander_TW';
+      document.getElementById('login-password').value = '123456';
+    }
+
+    function selectRegAvatar(icon, btn) {
+      selectedRegAvatarIcon = icon;
+      document.querySelectorAll('.avatar-opt').forEach(b => b.className = 'avatar-opt p-2 rounded-xl bg-slate-900 border border-slate-700 text-xl');
+      btn.className = 'avatar-opt p-2 rounded-xl bg-cyan-500/30 border border-cyan-400 text-xl';
+    }
+
+    function submitLogin() {
+      const user = document.getElementById('login-username').value.trim();
+      const pass = document.getElementById('login-password').value.trim();
+      const accs = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || '{}');
+      if (!accs[user] || accs[user].password !== pass) {
+        return showToast('帳號或密碼錯誤！可點擊「一鍵填入測試帳號」。', 'error');
+      }
+      gameState = Object.assign(createDefaultPlayerData(), accs[user].data);
+      gameState.isLoggedIn = true;
+      saveGameState();
+      refreshLobby3DWeapon();
+      refreshAllUI();
+      closeModal('modal-auth');
+      showToast(`歡迎回來，指揮官【${gameState.nickname}】！`, 'success');
+    }
+
+    function submitRegister() {
+      const user = document.getElementById('reg-username').value.trim();
+      const email = document.getElementById('reg-email').value.trim();
+      const nick = document.getElementById('reg-nickname').value.trim() || user;
+      const pass = document.getElementById('reg-password').value.trim();
+      if (user.length < 3 || pass.length < 4) return showToast('帳號需至少 3 碼，密碼需至少 4 碼！', 'error');
+      const accs = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || '{}');
+      if (accs[user]) return showToast('此帳號已被註冊！', 'error');
+
+      const newData = createDefaultPlayerData();
+      newData.isLoggedIn = true;
+      newData.username = user;
+      newData.email = email;
+      newData.nickname = nick;
+      newData.avatar = selectedRegAvatarIcon;
+      newData.credits += 2000;
+      newData.gems += 150;
+
+      accs[user] = { password: pass, data: newData };
+      localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accs));
+      gameState = newData;
+      saveGameState();
+      refreshAllUI();
+      closeModal('modal-auth');
+      showToast('🎉 註冊成功！已發放 2,000 金幣 + 150 星鑽！', 'gold');
+    }
+
+    function logoutAccount() {
+      gameState = createDefaultPlayerData();
+      saveGameState();
+      refreshLobby3DWeapon();
+      refreshAllUI();
+      closeModal('modal-auth');
+      showToast('已切換為訪客模式。', 'info');
+    }
+
+    // 結帳與付款驗證
+    function openCheckout(itemId, itemName, price) {
+      pendingCheckoutItem = { id: itemId, name: itemName, price };
+      document.getElementById('checkout-item-name').textContent = itemName;
+      document.getElementById('checkout-item-price').textContent = `NT$ ${price}`;
+      document.getElementById('checkout-step-form').classList.remove('hidden');
+      document.getElementById('checkout-step-processing').classList.add('hidden');
+      document.getElementById('checkout-step-receipt').classList.add('hidden');
+      selectPayMethod('card');
+      openModal('modal-checkout');
+    }
+
+    function selectPayMethod(method) {
+      selectedPayMethod = method;
+      ['card', 'linepay', 'applepay', 'atm'].forEach(m => {
+        const btn = document.getElementById(`pay-btn-${m}`);
+        const fields = document.getElementById(`pay-fields-${m}`);
+        const active = m === method;
+        btn.className = active
+          ? 'pay-method-btn p-2.5 rounded-xl bg-cyan-500/20 border border-cyan-400 text-xs font-bold text-cyan-200 flex items-center gap-2'
+          : 'pay-method-btn p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-300 flex items-center gap-2';
+        fields.classList.toggle('hidden', !active);
+      });
+    }
+
+    function processPayment() {
+      if (!pendingCheckoutItem) return;
+      if (selectedPayMethod === 'card') {
+        const num = document.getElementById('cc-num').value.replace(/\s+/g, '');
+        const exp = document.getElementById('cc-exp').value.trim();
+        const cvc = document.getElementById('cc-cvc').value.trim();
+        if (num.length < 12 || !exp.includes('/') || cvc.length < 3) {
+          return showToast('請輸入有效的信用卡卡號、到期日與 CVV 安全碼！', 'error');
+        }
+      }
+
+      document.getElementById('checkout-step-form').classList.add('hidden');
+      document.getElementById('checkout-step-processing').classList.remove('hidden');
+      sfx.playUiClick();
+
+      setTimeout(() => {
+        applyPurchasedItem(pendingCheckoutItem.id);
+        document.getElementById('checkout-step-processing').classList.add('hidden');
+        document.getElementById('checkout-step-receipt').classList.remove('hidden');
+
+        const orderId = 'APX-' + Date.now().toString().slice(-8);
+        document.getElementById('receipt-order-id').textContent = `訂單編號：${orderId}`;
+        document.getElementById('receipt-details').innerHTML = `
+          <div>購買項目：${pendingCheckoutItem.name}</div>
+          <div>付款方式：${selectedPayMethod.toUpperCase()}</div>
+          <div>實付金額：NT$ ${pendingCheckoutItem.price}</div>
+          <div>狀態：即時入帳完成（已啟用 VIP 1.5x 加成與星鑽）</div>
+        `;
+        saveGameState();
+        refreshLobby3DWeapon();
+        refreshAllUI();
+        showToast('👑 付款成功！VIP 特權與星鑽已即時發放！', 'gold');
+      }, 1100);
+    }
+
+    function applyPurchasedItem(id) {
+      if (id === 'vip_monthly') {
+        if (gameState.vipTier === 'free') gameState.vipTier = 'monthly';
+        gameState.gems += 200;
+      } else if (id === 'battle_pass_pro') {
+        if (gameState.vipTier === 'free') gameState.vipTier = 'monthly';
+        gameState.seasonPassPremium = true;
+        gameState.gems += 500;
+        gameState.xp += 2500;
+        WEAPONS_DB.forEach(w => {
+          if (!gameState.ownedSkins[w.id].includes('royal_gold')) gameState.ownedSkins[w.id].push('royal_gold');
+        });
+      } else if (id === 'vip_lifetime') {
+        gameState.vipTier = 'lifetime';
+        gameState.gems += 1500;
+        if (!gameState.ownedWeapons.includes('valkyrie')) gameState.ownedWeapons.push('valkyrie');
+        WEAPONS_DB.forEach(w => {
+          if (!gameState.ownedSkins[w.id].includes('royal_gold')) gameState.ownedSkins[w.id].push('royal_gold');
+          gameState.equippedSkins[w.id] = 'royal_gold';
+        });
+      } else if (id.startsWith('gem_')) {
+        const pack = GEM_PACKS_DB.find(p => p.id === id);
+        if (pack) gameState.gems += (pack.gems + pack.bonus);
+      }
+    }
+
+    // =========================================================================
+    // 6. 5v5 戰術配對集結大廳 (PRE-MATCH MATCHMAKING OVERLAY)
+    // =========================================================================
+    function initiateMatchmaking() {
+      sfx.init();
+      sfx.playUiClick();
+
+      const modeObj = MODES_DB.find(m => m.id === gameState.selectedMode) || MODES_DB[0];
+      const mapObj = MAPS_DB.find(m => m.id === gameState.selectedMap) || MAPS_DB[0];
+
+      // 非 5v5 模式直接進入或快速顯示準備
+      const is5v5 = (modeObj.id === 'tdm_5v5' || modeObj.id === 'snd_5v5');
+      if (!is5v5) {
+        startCombatMatch();
+        return;
+      }
+
+      const overlay = document.getElementById('matchmaking-overlay');
+      overlay.classList.remove('hidden');
+      document.getElementById('mm-mode-map-title').textContent = `${modeObj.name} • ${mapObj.name}`;
+      document.getElementById('mm-progress-bar').style.width = '15%';
+      document.getElementById('mm-status-badge').textContent = 'MATCHMAKING • 正在集結 5v5 戰術小隊...';
+
+      const blueRoster = [
+        { name: gameState.nickname, rank: getRankTier(gameState.rankPoints).name, weapon: WEAPONS_DB.find(w => w.id === gameState.equippedWeapon).name, isPlayer: true },
+        ...AI_NAMES_BLUE.map((n, idx) => ({
+          name: n,
+          rank: ['白金指揮官', '榮耀黃金', '星環鑽石', '精銳白銀'][idx % 4],
+          weapon: WEAPONS_DB[idx % WEAPONS_DB.length].name,
+          isPlayer: false
+        }))
+      ];
+
+      const redRoster = AI_NAMES_RED.map((n, idx) => ({
+        name: n,
+        rank: ['星環鑽石', '白金指揮官', '榮耀黃金', '星際戰神', '精銳白銀'][idx % 5],
+        weapon: WEAPONS_DB[(idx + 1) % WEAPONS_DB.length].name
+      }));
+
+      document.getElementById('mm-blue-list').innerHTML = blueRoster.map(p => `
+        <div class="flex items-center justify-between p-2 rounded-xl ${p.isPlayer ? 'bg-sky-500/25 border border-sky-400' : 'bg-slate-900/80'} text-xs">
+          <div>
+            <span class="font-black text-white">${p.isPlayer ? '⭐ ' : ''}${p.name}</span>
+            <span class="text-[10px] text-sky-300 ml-1.5">${p.rank}</span>
+          </div>
+          <span class="font-orbitron text-[10px] text-slate-300">${p.weapon}</span>
+        </div>
+      `).join('');
+
+      document.getElementById('mm-red-list').innerHTML = redRoster.map(p => `
+        <div class="flex items-center justify-between p-2 rounded-xl bg-slate-900/80 text-xs">
+          <div>
+            <span class="font-black text-rose-200">${p.name}</span>
+            <span class="text-[10px] text-rose-400 ml-1.5">${p.rank}</span>
+          </div>
+          <span class="font-orbitron text-[10px] text-slate-300">${p.weapon}</span>
+        </div>
+      `).join('');
+
+      setTimeout(() => {
+        document.getElementById('mm-progress-bar').style.width = '75%';
+        document.getElementById('mm-status-badge').textContent = 'SQUAD LOCKED • 正在載入 3D 戰場地形...';
+      }, 650);
+
+      setTimeout(() => {
+        document.getElementById('mm-progress-bar').style.width = '100%';
+        overlay.classList.add('hidden');
+        startCombatMatch();
+      }, 1500);
+    }
+
+    // =========================================================================
+    // 7. 3D 第一人稱實戰與 5v5 AI 對戰核心引擎
+    // =========================================================================
+    const match = {
+      active: false,
+      paused: false,
+      mode: 'tdm_5v5',
+      mapId: 'neon_station',
+      blueScore: 0,
+      redScore: 0,
+      targetKills: 30,
+      roundNum: 1,
+      wave: 1,
+      timeLeft: 60,
+      streak: 0,
+      streakTimer: 0,
+      isDead: false,
+      respawnTimer: 0,
+      hp: 100,
+      maxHp: 100,
+      shield: 50,
+      maxShield: 50,
+      revivesLeft: 0,
+      doubleXpActive: false,
+      curWeaponId: 'vx9',
+      ammo: {},
+      isReloading: false,
+      reloadTimer: 0,
+      fireCooldown: 0,
+      isFiring: false,
+      isADS: false,
+      recoilOffset: 0,
+      bobTimer: 0,
+      pos: new THREE.Vector3(0, 1.8, 34),
+      vel: new THREE.Vector3(0, 0, 0),
+      yaw: 0,
+      pitch: 0,
+      onGround: false,
+      keys: {}
+    };
+
+    function setupCombatScene() {
+      combatScene = new THREE.Scene();
+      combatCamera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 350);
+      combatScene.add(combatCamera);
+    }
+
+    // 建構 3 張 3D 戰場地圖與建築物碰撞箱
+    function build3DMap(mapId) {
+      while (combatScene.children.length > 0) {
+        combatScene.remove(combatScene.children[0]);
+      }
+      combatScene.add(combatCamera);
+      mapColliders = [];
+      combatants = [];
+      pveEnemies = [];
+      pickups = [];
+      tracerLines = [];
+
+      const mapCfg = MAPS_DB.find(m => m.id === mapId) || MAPS_DB[0];
+      combatScene.background = new THREE.Color(mapCfg.skyColor);
+      combatScene.fog = new THREE.FogExp2(mapCfg.fogColor, mapCfg.fogDensity);
+
+      const hemi = new THREE.HemisphereLight(mapCfg.accentColor, 0x090d16, 1.05);
+      combatScene.add(hemi);
+
+      const dirLight = new THREE.DirectionalLight(0xffffff, 1.25);
+      dirLight.position.set(25, 48, 22);
+      combatScene.add(dirLight);
+
+      // 92x92 對稱競技場地面
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(92, 92),
+        new THREE.MeshStandardMaterial({ color: mapCfg.floorColor, roughness: 0.72, metalness: 0.28 })
+      );
+      floor.rotation.x = -Math.PI / 2;
+      combatScene.add(floor);
+
+      const grid = new THREE.GridHelper(92, 46, mapCfg.gridColor, mapCfg.gridColor);
+      grid.position.y = 0.02;
+      grid.material.opacity = 0.22;
+      grid.material.transparent = true;
+      combatScene.add(grid);
+
+      // 四周外牆
+      addMapBox(0, 4, -46, 92, 8, 2, 0x1e293b, mapCfg.accentColor);
+      addMapBox(0, 4, 46, 92, 8, 2, 0x1e293b, mapCfg.accentColor);
+      addMapBox(-46, 4, 0, 2, 8, 92, 0x1e293b, mapCfg.accentColor);
+      addMapBox(46, 4, 0, 2, 8, 92, 0x1e293b, mapCfg.accentColor);
+
+      // 藍隊(南側 Z=+36) 與 紅隊(北側 Z=-36) 出生點標識光環
+      const blueBaseRing = new THREE.Mesh(
+        new THREE.RingGeometry(3.2, 3.6, 32),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide })
+      );
+      blueBaseRing.rotation.x = -Math.PI / 2;
+      blueBaseRing.position.set(0, 0.05, 36);
+      combatScene.add(blueBaseRing);
+
+      const redBaseRing = new THREE.Mesh(
+        new THREE.RingGeometry(3.2, 3.6, 32),
+        new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide })
+      );
+      redBaseRing.rotation.x = -Math.PI / 2;
+      redBaseRing.position.set(0, 0.05, -36);
+      combatScene.add(redBaseRing);
+
+      if (mapId === 'neon_station') {
+        // 地圖 1：新生代太空站 (中央雙層高台 + 雙側斜坡 + 掩體柱)
+        addMapBox(0, 1.25, 0, 14, 2.5, 14, 0x0f172a, 0x00f0ff);
+        addMapRamp(-10.5, 1.25, 0, 7, 2.5, 6, 'x+');
+        addMapRamp(10.5, 1.25, 0, 7, 2.5, 6, 'x-');
+        addMapBox(-16, 1.4, 18, 6, 2.8, 2.5, 0x1e293b, 0x38bdf8);
+        addMapBox(16, 1.4, 18, 6, 2.8, 2.5, 0x1e293b, 0x38bdf8);
+        addMapBox(-16, 1.4, -18, 6, 2.8, 2.5, 0x1e293b, 0xf43f5e);
+        addMapBox(16, 1.4, -18, 6, 2.8, 2.5, 0x1e293b, 0xf43f5e);
+      } else if (mapId === 'arid_outpost') {
+        // 地圖 2：沙漠前哨基地 (砂岩碉堡 + 兩側狙擊塔)
+        addMapBox(-20, 2.4, 0, 7, 4.8, 7, 0x7c2d12, 0xfbbf24);
+        addMapBox(20, 2.4, 0, 7, 4.8, 7, 0x7c2d12, 0xfbbf24);
+        addMapBox(-9, 1.3, 14, 7, 2.6, 2.6, 0x9a3412, 0xf59e0b);
+        addMapBox(9, 1.3, 14, 7, 2.6, 2.6, 0x9a3412, 0xf59e0b);
+        addMapBox(-9, 1.3, -14, 7, 2.6, 2.6, 0x9a3412, 0xf59e0b);
+        addMapBox(9, 1.3, -14, 7, 2.6, 2.6, 0x9a3412, 0xf59e0b);
+        addMapBox(0, 1.5, 0, 8, 3.0, 4, 0x451a03, 0xfbbf24);
+      } else {
+        // 地圖 3：極地冰川實驗室 (低溫反應艙 + 冰川走廊)
+        const snowGeo = new THREE.BufferGeometry();
+        const snowPts = new Float32Array(900);
+        for (let i = 0; i < 900; i += 3) {
+          snowPts[i] = (Math.random() - 0.5) * 90;
+          snowPts[i + 1] = Math.random() * 25;
+          snowPts[i + 2] = (Math.random() - 0.5) * 90;
+        }
+        snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPts, 3));
+        combatScene.add(new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0xe0f2fe, size: 0.25 })));
+
+        addMapBox(0, 3.5, 0, 6, 7, 6, 0x0e7490, 0x7dd3fc);
+        addMapBox(-14, 1.5, 8, 4, 3, 12, 0x164e63, 0x38bdf8);
+        addMapBox(14, 1.5, -8, 4, 3, 12, 0x164e63, 0x38bdf8);
+        addMapBox(0, 1.2, 20, 10, 2.4, 2, 0x083344, 0x7dd3fc);
+        addMapBox(0, 1.2, -20, 10, 2.4, 2, 0x083344, 0x7dd3fc);
+      }
+    }
+
+    function addMapBox(x, y, z, w, h, d, color, edgeColor) {
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.4 }));
+      mesh.position.set(x, y, z);
+      const line = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: edgeColor, transparent: true, opacity: 0.55 }));
+      mesh.add(line);
+      combatScene.add(mesh);
+
+      mapColliders.push({
+        minX: x - w / 2, maxX: x + w / 2,
+        minY: y - h / 2, maxY: y + h / 2,
+        minZ: z - d / 2, maxZ: z + d / 2,
+        isRamp: false
+      });
+    }
+
+    function addMapRamp(x, y, z, w, h, d, dir) {
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.5 }));
+      mesh.position.set(x, y * 0.5, z);
+      mesh.rotation.z = dir === 'x+' ? 0.34 : -0.34;
+      combatScene.add(mesh);
+
+      mapColliders.push({
+        minX: x - w / 2, maxX: x + w / 2,
+        minY: 0, maxY: h,
+        minZ: z - d / 2, maxZ: z + d / 2,
+        isRamp: true, rampDir: dir
+      });
+    }
+
+    // 建構擬真 3D 關節式人形作戰單位 (含頭部爆頭 Hitbox、軀幹、手臂、武器與頭頂陣營名牌血條精靈)
+    function createHumanoidCombatant(id, name, team, isPlayer = false) {
+      const isBlue = team === 'blue';
+      const teamColor = isBlue ? 0x38bdf8 : 0xf43f5e;
+      const armorColor = isBlue ? 0x0f172a : 0x271018;
+
+      const group = new THREE.Group();
+
+      // 軀幹
+      const torsoMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.75, 1.05, 0.44),
+        new THREE.MeshStandardMaterial({ color: armorColor, metalness: 0.7, roughness: 0.3 })
+      );
+      torsoMesh.position.y = 1.15;
+
+      // 陣營發光胸甲核心
+      const chestCore = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.36, 0.47),
+        new THREE.MeshBasicMaterial({ color: teamColor })
+      );
+      chestCore.position.y = 1.25;
+
+      // 頭部 Hitbox (爆頭 2.0x 暴擊！)
+      const headMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.27, 16, 16),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.2 })
+      );
+      headMesh.position.y = 1.92;
+
+      // 頭盔發光護目鏡
+      const visorMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.36, 0.12, 0.28),
+        new THREE.MeshBasicMaterial({ color: teamColor })
+      );
+      visorMesh.position.set(0, 1.93, 0.14);
+
+      // 雙腿與手臂
+      const legMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
+      const legL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.7, 0.26), legMat);
+      legL.position.set(-0.2, 0.35, 0);
+      const legR = legL.clone();
+      legR.position.x = 0.2;
+
+      const armR = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.65, 0.22), legMat);
+      armR.position.set(0.48, 1.2, 0.15);
+      armR.rotation.x = -Math.PI / 3;
+
+      const gunProp = new THREE.Mesh(
+        new THREE.BoxGeometry(0.1, 0.14, 0.65),
+        new THREE.MeshBasicMaterial({ color: teamColor })
+      );
+      gunProp.position.set(0.48, 1.22, 0.45);
+
+      group.add(torsoMesh, chestCore, headMesh, visorMesh, legL, legR, armR, gunProp);
+
+      // 頭頂動態名牌與血條精靈 (CanvasTexture Sprite)
+      const labelCanvas = document.createElement('canvas');
+      labelCanvas.width = 256;
+      labelCanvas.height = 64;
+      const labelTex = new THREE.CanvasTexture(labelCanvas);
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex, transparent: true }));
+      sprite.position.y = 2.55;
+      sprite.scale.set(2.2, 0.55, 1);
+      group.add(sprite);
+
+      if (isPlayer) {
+        group.visible = false; // 第一人稱視角隱藏自身模型
+      } else {
+        combatScene.add(group);
+      }
+
+      const unit = {
+        id,
+        name,
+        team,
+        isPlayer,
+        group,
+        torsoMesh,
+        headMesh,
+        labelCanvas,
+        labelTex,
+        hp: 100,
+        maxHp: 100,
+        alive: true,
+        respawnTimer: 0,
+        kills: 0,
+        deaths: 0,
+        assists: 0,
+        damageDealt: 0,
+        lastAttackerId: null,
+        aiState: 'patrol',
+        aiTimer: Math.random() * 2,
+        strafeDir: Math.random() < 0.5 ? 1 : -1,
+        fireCooldown: 0.5 + Math.random() * 0.8
+      };
+
+      updateCombatantOverheadLabel(unit);
+      return unit;
+    }
+
+    function updateCombatantOverheadLabel(unit) {
+      if (unit.isPlayer) return;
+      const ctx = unit.labelCanvas.getContext('2d');
+      ctx.clearRect(0, 0, 256, 64);
+
+      const isBlue = unit.team === 'blue';
+      ctx.font = 'bold 20px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = isBlue ? '#7dd3fc' : '#fda4af';
+      ctx.fillText(unit.name, 128, 24);
+
+      // 血條背景
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.fillRect(48, 34, 160, 12);
+      // 血條填充
+      const pct = Math.max(0, unit.hp / unit.maxHp);
+      ctx.fillStyle = isBlue ? '#38bdf8' : '#f43f5e';
+      ctx.fillRect(50, 36, 156 * pct, 8);
+
+      unit.labelTex.needsUpdate = true;
+    }
+
+    function equipFPWeapon(weaponId) {
+      if (!gameState.ownedWeapons.includes(weaponId)) return;
+      match.curWeaponId = weaponId;
+      match.isReloading = false;
+      match.isADS = false;
+      document.getElementById('sniper-scope-overlay').classList.add('hidden');
+      combatCamera.fov = 75;
+      combatCamera.updateProjectionMatrix();
+
+      if (fpWeaponGroup) combatCamera.remove(fpWeaponGroup);
+      const skinId = gameState.equippedSkins[weaponId] || 'default';
+      fpWeaponGroup = build3DWeaponModel(weaponId, skinId);
+      fpWeaponGroup.position.set(0.32, -0.28, -0.52);
+
+      fpMuzzleLight = new THREE.PointLight(0x00f0ff, 0, 6);
+      fpMuzzleLight.position.set(0, 0.08, -1.1);
+      fpWeaponGroup.add(fpMuzzleLight);
+
+      combatCamera.add(fpWeaponGroup);
+      updateCombatHUD();
+    }
+
+    function startCombatMatch() {
+      activeEngineMode = 'gameplay';
+      document.getElementById('lobby-layer').classList.add('hidden');
+      document.getElementById('gameplay-layer').classList.remove('hidden');
+      document.getElementById('pause-menu-overlay').classList.add('hidden');
+      document.getElementById('match-result-overlay').classList.add('hidden');
+      document.getElementById('respawn-overlay').classList.add('hidden');
+      document.getElementById('kill-feed-container').innerHTML = '';
+
+      match.active = true;
+      match.paused = false;
+      match.mode = gameState.selectedMode;
+      match.mapId = gameState.selectedMap;
+      match.blueScore = 0;
+      match.redScore = 0;
+      match.targetKills = match.mode === 'snd_5v5' ? 3 : 30;
+      match.roundNum = 1;
+      match.wave = 1;
+      match.timeLeft = 60;
+      match.streak = 0;
+      match.isDead = false;
+
+      // 戰術晶片加成
+      match.maxHp = 100;
+      match.hp = 100;
+      match.maxShield = 50;
+      match.shield = 50;
+      match.revivesLeft = 0;
+      match.doubleXpActive = false;
+
+      if (gameState.consumables.armor > 0) {
+        gameState.consumables.armor--;
+        match.maxShield = 100;
+        match.shield = 100;
+      }
+      if (gameState.consumables.xp > 0) {
+        gameState.consumables.xp--;
+        match.doubleXpActive = true;
+      }
+      if (gameState.consumables.revive > 0) {
+        gameState.consumables.revive--;
+        match.revivesLeft = 1;
+      }
+      saveGameState();
+
+      WEAPONS_DB.forEach(w => { match.ammo[w.id] = w.magSize; });
+
+      build3DMap(match.mapId);
+      equipFPWeapon(gameState.equippedWeapon);
+
+      const is5v5 = (match.mode === 'tdm_5v5' || match.mode === 'snd_5v5');
+      document.getElementById('hud-round-status').classList.toggle('hidden', match.mode !== 'snd_5v5');
+
+      if (is5v5) {
+        // 建立 10 名 5v5 參戰者 (玩家 + 4 藍隊 AI vs 5 紅隊 AI)
+        const playerUnit = createHumanoidCombatant('player', gameState.nickname, 'blue', true);
+        combatants.push(playerUnit);
+        spawnUnitAtBase(playerUnit, 0);
+
+        AI_NAMES_BLUE.forEach((name, i) => {
+          const ally = createHumanoidCombatant(`blue_${i}`, name, 'blue', false);
+          combatants.push(ally);
+          spawnUnitAtBase(ally, i + 1);
+        });
+
+        AI_NAMES_RED.forEach((name, i) => {
+          const enemy = createHumanoidCombatant(`red_${i}`, name, 'red', false);
+          combatants.push(enemy);
+          spawnUnitAtBase(enemy, i);
+        });
+      } else {
+        // 生存或靶場模式
+        const playerUnit = createHumanoidCombatant('player', gameState.nickname, 'blue', true);
+        combatants.push(playerUnit);
+        spawnUnitAtBase(playerUnit, 0);
+        spawnPveTargets();
+      }
+
+      updateCombatHUD();
+      requestGamePointerLock();
+    }
+
+    function spawnUnitAtBase(unit, slotIdx) {
+      const isBlue = unit.team === 'blue';
+      const offsetX = (slotIdx - 2) * 4.5;
+      const baseZ = isBlue ? 36 : -36;
+      unit.hp = unit.maxHp;
+      unit.alive = true;
+
+      if (unit.isPlayer) {
+        match.isDead = false;
+        match.hp = match.maxHp;
+        match.shield = match.maxShield;
+        match.pos.set(offsetX, 1.8, baseZ);
+        match.vel.set(0, 0, 0);
+        match.yaw = isBlue ? 0 : Math.PI;
+        match.pitch = 0;
+        document.getElementById('respawn-overlay').classList.add('hidden');
+      } else {
+        unit.group.visible = true;
+        unit.group.position.set(offsetX, 0, baseZ);
+        updateCombatantOverheadLabel(unit);
+      }
+    }
+
+    function spawnPveTargets() {
+      const count = match.mode === 'aim_trainer' ? 7 : (4 + match.wave * 2);
+      for (let i = 0; i < count; i++) {
+        const isDrone = match.mode === 'survival' && i % 3 === 0;
+        const unit = createHumanoidCombatant(`pve_${i}`, isDrone ? '追蹤無人機' : '戰術靶機', 'red', false);
+        const angle = (Math.random() - 0.5) * Math.PI * 1.4;
+        const dist = 12 + Math.random() * 22;
+        unit.group.position.set(Math.sin(angle) * dist, 0, -Math.cos(angle) * dist);
+        pveEnemies.push(unit);
+      }
+    }
+
+    // 射擊判定 (支援 5v5 敵方小隊頭部與軀幹精準射線偵測)
+    function fireWeapon() {
+      if (!match.active || match.paused || match.isReloading || match.isDead) return;
+      if (match.fireCooldown > 0) return;
+
+      const w = WEAPONS_DB.find(item => item.id === match.curWeaponId);
+      if (!w) return;
+      if (match.ammo[w.id] <= 0) return startReload();
+
+      match.ammo[w.id]--;
+      match.fireCooldown = w.fireRate;
+      match.recoilOffset = Math.min(0.14, match.recoilOffset + (w.id === 'valkyrie' ? 0.11 : 0.04));
+      match.pitch = Math.min(Math.PI / 2 - 0.05, match.pitch + (w.id === 'valkyrie' ? 0.032 : 0.011));
+      sfx.playShoot(w.id);
+
+      const skin = SKINS_DB.find(s => s.id === (gameState.equippedSkins[w.id] || 'default'));
+      if (fpMuzzleLight) {
+        fpMuzzleLight.color.setHex(skin.accentColor);
+        fpMuzzleLight.intensity = 4.5;
+      }
+
+      const raycaster = new THREE.Raycaster();
+      const spreadFactor = match.isADS ? w.spread * 0.18 : w.spread;
+      const playerUnit = combatants.find(c => c.isPlayer);
+
+      // 收集所有存活敵方目標的網格
+      const enemyTargets = (match.mode === 'tdm_5v5' || match.mode === 'snd_5v5')
+        ? combatants.filter(c => c.team === 'red' && c.alive)
+        : pveEnemies.filter(c => c.alive);
+
+      const targetMeshes = [];
+      enemyTargets.forEach(en => {
+        targetMeshes.push(en.torsoMesh, en.headMesh);
+      });
+
+      for (let p = 0; p < w.pellets; p++) {
+        const dir = new THREE.Vector3(0, 0, -1);
+        dir.x += (Math.random() - 0.5) * spreadFactor;
+        dir.y += (Math.random() - 0.5) * spreadFactor;
+        dir.normalize();
+        dir.applyQuaternion(combatCamera.quaternion);
+
+        raycaster.set(combatCamera.position, dir);
+        raycaster.far = w.range;
+
+        const hits = raycaster.intersectObjects(targetMeshes, false);
+        let endPoint = combatCamera.position.clone().addScaledVector(dir, Math.min(w.range, 65));
+
+        if (hits.length > 0) {
+          const hit = hits[0];
+          endPoint = hit.point;
+          const hitUnit = enemyTargets.find(en => en.torsoMesh === hit.object || en.headMesh === hit.object);
+          if (hitUnit) {
+            const isHeadshot = (hitUnit.headMesh === hit.object);
+            const dmg = Math.round(w.damage * (isHeadshot ? 2.0 : 1.0));
+            sfx.playHit(isHeadshot);
+            triggerHitmarker(isHeadshot);
+            spawnDamagePopup(hit.point, dmg, isHeadshot);
+            applyDamageToUnit(hitUnit, dmg, playerUnit, isHeadshot);
+          }
+        }
+
+        const muzzleWorld = new THREE.Vector3(0.25, -0.2, -0.9).applyMatrix4(combatCamera.matrixWorld);
+        spawnLaserTracer(muzzleWorld, endPoint, skin.accentColor);
+      }
+
+      updateCombatHUD();
+      if (match.ammo[w.id] === 0) setTimeout(() => startReload(), 160);
+    }
+
+    function applyDamageToUnit(target, dmg, attacker, isHeadshot = false) {
+      if (!target.alive) return;
+
+      if (attacker) {
+        attacker.damageDealt += dmg;
+        if (target.lastAttackerId && target.lastAttackerId !== attacker.id) {
+          // 記錄助攻候選
+          target.assistId = target.lastAttackerId;
+        }
+        target.lastAttackerId = attacker.id;
+      }
+
+      if (target.isPlayer) {
+        if (match.shield > 0) {
+          const abs = Math.min(match.shield, dmg);
+          match.shield -= abs;
+          dmg -= abs;
+        }
+        match.hp = Math.max(0, match.hp - dmg);
+        const hurt = document.getElementById('hurt-flash');
+        hurt.className = 'fixed inset-0 pointer-events-none hurt-overlay';
+        clearTimeout(hurt._t);
+        hurt._t = setTimeout(() => hurt.classList.add('hidden'), 400);
+        updateCombatHUD();
+
+        if (match.hp <= 0) {
+          if (match.revivesLeft > 0) {
+            match.revivesLeft--;
+            match.hp = match.maxHp;
+            match.shield = match.maxShield;
+            showToast('💠 緊急復活信標啟動！生命與護盾已恢復！', 'gold');
+            updateCombatHUD();
+          } else {
+            handleUnitDeath(target, attacker, isHeadshot);
+          }
+        }
+      } else {
+        target.hp -= dmg;
+        updateCombatantOverheadLabel(target);
+        if (target.hp <= 0) {
+          handleUnitDeath(target, attacker, isHeadshot);
+        }
+      }
+    }
+
+    function handleUnitDeath(victim, killer, isHeadshot) {
+      if (!victim.alive) return;
+      victim.alive = false;
+      victim.deaths++;
+
+      if (killer) {
+        killer.kills++;
+        if (killer.isPlayer) {
+          sfx.playKill();
+          match.streak++;
+          match.streakTimer = 4.5;
+          updateMissionProgress('kills', 1);
+          if (isHeadshot) {
+            gameState.stats.totalHeadshots++;
+            updateMissionProgress('headshots', 1);
+          }
+          if (match.streak >= 2) {
+            const names = { 2: 'DOUBLE KILL!', 3: 'TRIPLE KILL!', 4: 'QUADRA KILL!', 5: 'RAMPAGE!' };
+            document.getElementById('hud-streak-text').textContent = names[Math.min(5, match.streak)] || `${match.streak} KILL STREAK!`;
+            document.getElementById('hud-streak-banner').classList.remove('hidden');
+          }
+        }
+      }
+
+      // 助攻計算
+      if (victim.assistId && (!killer || victim.assistId !== killer.id)) {
+        const assister = combatants.find(c => c.id === victim.assistId);
+        if (assister) assister.assists++;
+      }
+      victim.assistId = null;
+
+      // 播報至右上角即時擊殺欄 (Kill Feed)
+      pushKillFeed(killer, victim, isHeadshot);
+
+      if (victim.isPlayer) {
+        match.isDead = true;
+        match.streak = 0;
+        if (match.mode === 'tdm_5v5') {
+          match.respawnTimer = 3.0;
+          document.getElementById('respawn-killer-name').textContent = `擊殺者：[紅隊] ${killer ? killer.name : '敵軍'}`;
+          document.getElementById('respawn-timer-val').textContent = '3';
+          document.getElementById('respawn-overlay').classList.remove('hidden');
+        }
+      } else {
+        victim.group.visible = false;
+        victim.respawnTimer = 3.5;
+      }
+
+      // 記分與勝負判定
+      if (match.mode === 'tdm_5v5') {
+        if (victim.team === 'red') match.blueScore++;
+        else match.redScore++;
+
+        updateCombatHUD();
+        if (match.blueScore >= match.targetKills) {
+          finishMatch(true, false);
+        } else if (match.redScore >= match.targetKills) {
+          finishMatch(false, false);
+        }
+      } else if (match.mode === 'snd_5v5') {
+        // 爆破攻防回合制：檢查單方是否全滅
+        const blueAlive = combatants.filter(c => c.team === 'blue' && c.alive).length;
+        const redAlive = combatants.filter(c => c.team === 'red' && c.alive).length;
+        updateCombatHUD();
+
+        if (redAlive === 0 || blueAlive === 0) {
+          const blueWonRound = redAlive === 0;
+          if (blueWonRound) match.blueScore++;
+          else match.redScore++;
+
+          showToast(blueWonRound ? `🏆 藍隊贏得第 ${match.roundNum} 回合！` : `⚠️ 紅隊贏得第 ${match.roundNum} 回合！`, blueWonRound ? 'success' : 'error');
+          updateCombatHUD();
+
+          if (match.blueScore >= 3) {
+            finishMatch(true, false);
+          } else if (match.redScore >= 3) {
+            finishMatch(false, false);
+          } else {
+            // 重置下一回合
+            match.roundNum++;
+            setTimeout(() => {
+              if (!match.active) return;
+              combatants.forEach((u, idx) => spawnUnitAtBase(u, idx % 5));
+              updateCombatHUD();
+            }, 1400);
+          }
+        }
+      } else {
+        // 生存或靶場模式
+        match.blueScore += isHeadshot ? 150 : 100;
+        if (match.mode === 'aim_trainer') {
+          // 靶場立刻重生目標
+          setTimeout(() => {
+            if (match.active) {
+              const angle = (Math.random() - 0.5) * Math.PI * 1.4;
+              const dist = 12 + Math.random() * 22;
+              victim.hp = victim.maxHp;
+              victim.alive = true;
+              victim.group.visible = true;
+              victim.group.position.set(Math.sin(angle) * dist, 0, -Math.cos(angle) * dist);
+              updateCombatantOverheadLabel(victim);
+            }
+          }, 400);
+        }
+      }
+    }
+
+    function pushKillFeed(killer, victim, isHeadshot) {
+      const container = document.getElementById('kill-feed-container');
+      const div = document.createElement('div');
+      const kColor = killer && killer.team === 'blue' ? 'text-sky-300' : 'text-rose-400';
+      const vColor = victim.team === 'blue' ? 'text-sky-300' : 'text-rose-400';
+      const kName = killer ? killer.name : '戰場環境';
+
+      div.className = 'px-3 py-1 rounded-lg bg-slate-950/85 border border-slate-700/80 text-[11px] font-bold flex items-center gap-1.5 shadow-lg';
+      div.innerHTML = `
+        <span class="${kColor}">${kName}</span>
+        <span class="text-slate-400">${isHeadshot ? '🎯爆頭' : '🔫'}</span>
+        <span class="${vColor}">${victim.name}</span>
+      `;
+      container.prepend(div);
+      if (container.children.length > 5) container.lastChild.remove();
+      setTimeout(() => div.remove(), 4500);
+    }
+
+    function spawnLaserTracer(start, end, colorHex) {
+      const geo = new THREE.BufferGeometry().setFromPoints([start, end]);
+      const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.85 }));
+      combatScene.add(line);
+      tracerLines.push({ line, life: 0.085 });
+    }
+
+    function triggerHitmarker(isHeadshot) {
+      const hm = document.getElementById('hitmarker');
+      hm.classList.remove('hidden');
+      hm.querySelectorAll('div').forEach(d => { d.style.backgroundColor = isHeadshot ? '#f43f5e' : '#ffffff'; });
+      clearTimeout(hm._t);
+      hm._t = setTimeout(() => hm.classList.add('hidden'), 110);
+    }
+
+    function spawnDamagePopup(worldPos, dmg, isHeadshot) {
+      const proj = worldPos.clone().project(combatCamera);
+      if (proj.z > 1) return;
+      const x = (proj.x * 0.5 + 0.5) * window.innerWidth;
+      const y = (-proj.y * 0.5 + 0.5) * window.innerHeight;
+      const el = document.createElement('div');
+      el.className = 'damage-popup text-base';
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+      el.style.color = isHeadshot ? '#fbbf24' : '#38bdf8';
+      el.textContent = isHeadshot ? `💥 ${dmg}!` : `${dmg}`;
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 820);
+    }
+
+    function startReload() {
+      const w = WEAPONS_DB.find(item => item.id === match.curWeaponId);
+      if (!w || match.isReloading || match.ammo[w.id] === w.magSize) return;
+      match.isReloading = true;
+      match.reloadTimer = w.reloadTime;
+      sfx.playReload();
+      document.getElementById('hud-reload-indicator').classList.remove('hidden');
+    }
+
+    function updateMissionProgress(type, amount) {
+      gameState.missions.forEach(m => {
+        if (m.type === type && !m.claimed) m.progress += amount;
+      });
+    }
+
+    function updateCombatHUD() {
+      const modeObj = MODES_DB.find(m => m.id === match.mode);
+      document.getElementById('hud-mode-badge').textContent = modeObj ? modeObj.name : '5v5 對戰';
+
+      if (match.mode === 'tdm_5v5') {
+        document.getElementById('hud-center-sub').textContent = '目標 30 擊殺';
+        document.getElementById('hud-blue-score').textContent = match.blueScore;
+        document.getElementById('hud-red-score').textContent = match.redScore;
+      } else if (match.mode === 'snd_5v5') {
+        document.getElementById('hud-center-sub').textContent = `第 ${match.roundNum} 回合 (BO5)`;
+        document.getElementById('hud-blue-score').textContent = match.blueScore;
+        document.getElementById('hud-red-score').textContent = match.redScore;
+        const blueAlive = combatants.filter(c => c.team === 'blue' && c.alive).length;
+        const redAlive = combatants.filter(c => c.team === 'red' && c.alive).length;
+        document.getElementById('hud-round-status').textContent = `第 ${match.roundNum} 回合 • 藍隊存活: ${blueAlive} | 紅隊存活: ${redAlive}`;
+      } else if (match.mode === 'aim_trainer') {
+        document.getElementById('hud-center-sub').textContent = `剩餘 ${Math.ceil(match.timeLeft)} 秒`;
+        document.getElementById('hud-blue-score').textContent = match.blueScore;
+        document.getElementById('hud-red-score').textContent = 'TARGET';
+      } else {
+        document.getElementById('hud-center-sub').textContent = `第 ${match.wave} 波防禦`;
+        document.getElementById('hud-blue-score').textContent = match.blueScore;
+        document.getElementById('hud-red-score').textContent = pveEnemies.filter(e => e.alive).length;
+      }
+
+      const pUnit = combatants.find(c => c.isPlayer);
+      if (pUnit) {
+        document.getElementById('hud-player-kills').textContent = pUnit.kills;
+        document.getElementById('hud-player-deaths').textContent = pUnit.deaths;
+      }
+
+      document.getElementById('hud-shield-val').textContent = Math.round(match.shield);
+      document.getElementById('hud-shield-bar').style.width = `${(match.shield / match.maxShield) * 100}%`;
+      document.getElementById('hud-hp-val').textContent = Math.round(match.hp);
+      document.getElementById('hud-hp-bar').style.width = `${(match.hp / match.maxHp) * 100}%`;
+
+      const w = WEAPONS_DB.find(item => item.id === match.curWeaponId) || WEAPONS_DB[0];
+      document.getElementById('hud-weapon-name').textContent = w.name;
+      document.getElementById('hud-ammo-cur').textContent = match.ammo[w.id] ?? w.magSize;
+      document.getElementById('hud-ammo-max').textContent = w.magSize;
+
+      document.getElementById('hud-weapon-slots').innerHTML = WEAPONS_DB.map(item => {
+        const owned = gameState.ownedWeapons.includes(item.id);
+        const active = match.curWeaponId === item.id;
+        return `
+          <div class="py-1 rounded border ${active ? 'bg-cyan-500/30 border-cyan-400 text-cyan-200 font-black' : owned ? 'bg-slate-900 border-slate-700 text-slate-300' : 'bg-slate-950/60 border-slate-800 text-slate-600'}">
+            [${item.slot}] ${item.id.toUpperCase()}
+          </div>
+        `;
+      }).join('');
+    }
+
+    // 渲染 TAB 即時戰術記分板
+    function renderScoreboard() {
+      const all = [...combatants].sort((a, b) => (b.kills * 100 + b.damageDealt) - (a.kills * 100 + a.damageDealt));
+      const mvpId = all[0] ? all[0].id : '';
+
+      const renderRow = (u) => `
+        <div class="flex items-center justify-between px-3 py-2 rounded-xl ${u.isPlayer ? 'bg-cyan-500/20 border border-cyan-400' : 'bg-slate-900/90'}">
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-white">${u.name}</span>
+            ${u.id === mvpId ? '<span class="px-1.5 py-0.2 rounded bg-amber-400 text-slate-950 font-orbitron text-[10px] font-black">MVP</span>' : ''}
+            ${!u.alive ? '<span class="text-[10px] text-rose-400">(陣亡)</span>' : ''}
+          </div>
+          <div class="font-orbitron text-slate-300">
+            <span class="text-white font-bold">${u.kills}</span> / ${u.deaths} / ${u.assists} &nbsp;•&nbsp; <span class="text-cyan-300">${u.damageDealt}</span>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('sb-blue-rows').innerHTML = combatants.filter(c => c.team === 'blue').map(renderRow).join('');
+      document.getElementById('sb-red-rows').innerHTML = combatants.filter(c => c.team === 'red').map(renderRow).join('');
+    }
+
+    function requestGamePointerLock() {
+      const canvas = renderer.domElement;
+      if (canvas && canvas.requestPointerLock) canvas.requestPointerLock();
+    }
+
+    function pauseMatch() {
+      if (!match.active) return;
+      match.paused = true;
+      if (document.pointerLockElement) document.exitPointerLock();
+      document.getElementById('pause-sens-slider').value = gameState.settings.sensitivity;
+      document.getElementById('pause-sens-val').textContent = `${gameState.settings.sensitivity.toFixed(1)}x`;
+      document.getElementById('pause-menu-overlay').classList.remove('hidden');
+      document.getElementById('pointer-lock-prompt').classList.add('hidden');
+    }
+
+    function resumeMatch() {
+      match.paused = false;
+      document.getElementById('pause-menu-overlay').classList.add('hidden');
+      requestGamePointerLock();
+    }
+
+    // 結束對戰與結算 MVP 獎勵
+    function finishMatch(isVictory, isEarlyExit) {
+      match.active = false;
+      match.paused = true;
+      if (document.pointerLockElement) document.exitPointerLock();
+
+      document.getElementById('pause-menu-overlay').classList.add('hidden');
+      document.getElementById('pointer-lock-prompt').classList.add('hidden');
+      document.getElementById('sniper-scope-overlay').classList.add('hidden');
+      document.getElementById('scoreboard-overlay').classList.add('hidden');
+      document.getElementById('respawn-overlay').classList.add('hidden');
+
+      const playerUnit = combatants.find(c => c.isPlayer) || { kills: 0, deaths: 0, assists: 0, damageDealt: 0 };
+      const sorted = [...combatants].sort((a, b) => (b.kills * 120 + b.damageDealt) - (a.kills * 120 + a.damageDealt));
+      const mvpUnit = sorted[0] || playerUnit;
+      const isPlayerMvp = mvpUnit.isPlayer && playerUnit.kills > 0;
+
+      const vip = getVipInfo();
+      const baseCredits = Math.max(150, playerUnit.kills * 45 + Math.round(playerUnit.damageDealt * 0.15) + (isVictory ? 350 : 120));
+      const totalCredits = Math.round(baseCredits * vip.mult);
+
+      const baseXp = Math.max(100, playerUnit.kills * 30 + (isVictory ? 250 : 90));
+      const totalXp = Math.round(baseXp * vip.mult * (match.doubleXpActive ? 2 : 1));
+      const earnedTokens = Math.max(10, playerUnit.kills * 3 + (isVictory ? 25 : 10));
+      const rpGain = isVictory ? (35 + (isPlayerMvp ? 15 : 0)) : (isEarlyExit ? 0 : 10);
+
+      // 寫入永久存檔與任務進度
+      gameState.credits += totalCredits;
+      gameState.xp += totalXp;
+      gameState.tokens += earnedTokens;
+      gameState.rankPoints += rpGain;
+      gameState.stats.totalKills += playerUnit.kills;
+      if (isVictory) {
+        gameState.stats.pvpWins++;
+        updateMissionProgress('pvp_wins', 1);
+      }
+      if (isPlayerMvp) {
+        gameState.stats.mvpCount++;
+        updateMissionProgress('mvp', 1);
+      }
+      if (match.mode === 'tdm_5v5' || match.mode === 'snd_5v5') {
+        updateMissionProgress('pvp_matches', 1);
+      }
+      saveGameState();
+
+      // 填充結算畫面
+      document.getElementById('result-badge').textContent = isVictory ? 'VICTORY • 藍隊獲勝' : 'MATCH COMPLETE';
+      document.getElementById('result-title').textContent = isVictory ? '🏆 藍隊光榮勝利！' : '⚔️ 5v5 對戰結算';
+      document.getElementById('result-score-line').textContent = `藍隊 ${match.blueScore} : ${match.redScore} 紅隊`;
+
+      document.getElementById('res-mvp-name').textContent = `${mvpUnit.name} (${mvpUnit.team === 'blue' ? '藍隊' : '紅隊'})`;
+      document.getElementById('res-mvp-kda').textContent = `${mvpUnit.kills} K / ${mvpUnit.deaths} D / ${mvpUnit.assists} A`;
+      document.getElementById('res-mvp-dmg').textContent = `總傷害：${mvpUnit.damageDealt}`;
+
+      document.getElementById('res-player-kda').textContent = `${playerUnit.kills}/${playerUnit.deaths}/${playerUnit.assists}`;
+      document.getElementById('res-player-hs').textContent = gameState.stats.totalHeadshots;
+      document.getElementById('res-player-dmg').textContent = playerUnit.damageDealt;
+      document.getElementById('res-rp').textContent = `+${rpGain} RP`;
+
+      document.getElementById('res-vip-bonus-tag').textContent = vip.mult > 1 ? `(VIP 1.5X)` : '';
+      document.getElementById('res-credits').textContent = `+${totalCredits.toLocaleString()}`;
+      document.getElementById('res-xp').textContent = `+${totalXp} XP`;
+      document.getElementById('res-tokens').textContent = `+${earnedTokens}`;
+
+      document.getElementById('match-result-overlay').classList.remove('hidden');
+    }
+
+    function returnToLobby() {
+      match.active = false;
+      activeEngineMode = 'lobby';
+      document.getElementById('gameplay-layer').classList.add('hidden');
+      document.getElementById('lobby-layer').classList.remove('hidden');
+      refreshLobby3DWeapon();
+      refreshAllUI();
+    }
+
+    // =========================================================================
+    // 8. 鍵盤與滑鼠控制監聽
+    // =========================================================================
+    document.addEventListener('pointerlockchange', () => {
+      if (activeEngineMode !== 'gameplay') return;
+      const locked = (document.pointerLockElement === renderer.domElement);
+      if (!locked && match.active && !match.paused) {
+        document.getElementById('pointer-lock-prompt').classList.remove('hidden');
+      } else {
+        document.getElementById('pointer-lock-prompt').classList.add('hidden');
+      }
+    });
+
+    document.addEventListener('mousemove', (e) => {
+      if (activeEngineMode !== 'gameplay' || !match.active || match.paused || match.isDead) return;
+      if (document.pointerLockElement !== renderer.domElement) return;
+      const sens = 0.0022 * gameState.settings.sensitivity * (match.isADS ? 0.5 : 1.0);
+      match.yaw -= e.movementX * sens;
+      match.pitch -= e.movementY * sens;
+      match.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, match.pitch));
+    });
+
+    document.addEventListener('mousedown', (e) => {
+      if (activeEngineMode !== 'gameplay' || !match.active || match.paused || match.isDead) return;
+      if (document.pointerLockElement !== renderer.domElement) return;
+      if (e.button === 0) {
+        match.isFiring = true;
+        fireWeapon();
+      } else if (e.button === 2) {
+        match.isADS = true;
+        const isSniper = match.curWeaponId === 'valkyrie';
+        combatCamera.fov = isSniper ? 30 : 54;
+        combatCamera.updateProjectionMatrix();
+        document.getElementById('sniper-scope-overlay').classList.toggle('hidden', !isSniper);
+        if (fpWeaponGroup) fpWeaponGroup.visible = !isSniper;
+      }
+    });
+
+    document.addEventListener('mouseup', (e) => {
+      if (e.button === 0) match.isFiring = false;
+      if (e.button === 2 && match.isADS) {
+        match.isADS = false;
+        combatCamera.fov = 75;
+        combatCamera.updateProjectionMatrix();
+        document.getElementById('sniper-scope-overlay').classList.add('hidden');
+        if (fpWeaponGroup) fpWeaponGroup.visible = true;
+      }
+    });
+
+    document.addEventListener('contextmenu', (e) => {
+      if (activeEngineMode === 'gameplay') e.preventDefault();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      match.keys[e.code] = true;
+      if (activeEngineMode !== 'gameplay' || !match.active) return;
+
+      if (e.code === 'Tab') {
+        e.preventDefault();
+        renderScoreboard();
+        document.getElementById('scoreboard-overlay').classList.remove('hidden');
+      }
+      if (e.code === 'KeyR') startReload();
+      if (e.code === 'Digit1') equipFPWeapon('vx9');
+      if (e.code === 'Digit2') equipFPWeapon('kraken12');
+      if (e.code === 'Digit3') equipFPWeapon('valkyrie');
+      if (e.code === 'Digit4') equipFPWeapon('phantom');
+    });
+
+    document.addEventListener('keyup', (e) => {
+      match.keys[e.code] = false;
+      if (e.code === 'Tab') {
+        document.getElementById('scoreboard-overlay').classList.add('hidden');
+      }
+    });
+
+    // =========================================================================
+    // 9. 主渲染與 5v5 AI 狀態機迴圈
+    // =========================================================================
+    let lastTime = performance.now();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (activeEngineMode === 'lobby') {
+        updateLobbyFrame(dt, now);
+        renderer.render(lobbyScene, lobbyCamera);
+      } else if (activeEngineMode === 'gameplay') {
+        if (match.active && !match.paused) {
+          updateGameplayFrame(dt);
+        }
+        renderer.render(combatScene, combatCamera);
+      }
+    }
+
+    function updateLobbyFrame(dt, now) {
+      if (lobbyPlatformGroup) lobbyPlatformGroup.rotation.y += dt * 0.45;
+      if (lobbyWeaponMesh) {
+        if (!lobbyDrag.active) lobbyDrag.rotY += dt * 0.45;
+        lobbyWeaponMesh.rotation.y = lobbyDrag.rotY;
+        lobbyWeaponMesh.position.y = 0.42 + Math.sin(now * 0.0022) * 0.05;
+      }
+      if (lobbyDroneGroup) {
+        lobbyDroneGroup.position.y = 1.05 + Math.sin(now * 0.003) * 0.12;
+        lobbyDroneGroup.rotation.y = Math.sin(now * 0.0015) * 0.35;
+      }
+      if (lobbyParticles) {
+        lobbyParticles.visible = gameState.settings.particles;
+        lobbyParticles.rotation.y -= dt * 0.06;
+      }
+    }
+
+    function updateGameplayFrame(dt) {
+      // 玩家死亡重生計時
+      if (match.isDead && match.mode === 'tdm_5v5') {
+        match.respawnTimer -= dt;
+        document.getElementById('respawn-timer-val').textContent = Math.max(1, Math.ceil(match.respawnTimer));
+        if (match.respawnTimer <= 0) {
+          const pUnit = combatants.find(c => c.isPlayer);
+          if (pUnit) spawnUnitAtBase(pUnit, 0);
+        }
+      }
+
+      // 連殺計時
+      if (match.streakTimer > 0) {
+        match.streakTimer -= dt;
+        if (match.streakTimer <= 0) {
+          match.streak = 0;
+          document.getElementById('hud-streak-banner').classList.add('hidden');
+        }
+      }
+
+      // 武器冷卻與連射
+      if (match.fireCooldown > 0) match.fireCooldown -= dt;
+      if (match.isFiring && (match.curWeaponId === 'vx9' || match.curWeaponId === 'phantom')) {
+        fireWeapon();
+      }
+      if (fpMuzzleLight && fpMuzzleLight.intensity > 0) {
+        fpMuzzleLight.intensity = Math.max(0, fpMuzzleLight.intensity - dt * 45);
+      }
+      if (match.recoilOffset > 0) {
+        match.recoilOffset = Math.max(0, match.recoilOffset - dt * 0.45);
+      }
+      if (match.isReloading) {
+        match.reloadTimer -= dt;
+        if (fpWeaponGroup) fpWeaponGroup.rotation.z = 0.55;
+        if (match.reloadTimer <= 0) {
+          const w = WEAPONS_DB.find(item => item.id === match.curWeaponId);
+          if (w) match.ammo[w.id] = w.magSize;
+          match.isReloading = false;
+          if (fpWeaponGroup) fpWeaponGroup.rotation.z = 0;
+          document.getElementById('hud-reload-indicator').classList.add('hidden');
+          updateCombatHUD();
+        }
+      }
+
+      // 玩家第一人稱移動與碰撞
+      if (!match.isDead) {
+        const wObj = WEAPONS_DB.find(item => item.id === match.curWeaponId) || WEAPONS_DB[0];
+        const isSprint = match.keys['ShiftLeft'] || match.keys['ShiftRight'];
+        const moveSpeed = (isSprint ? 13.5 : 8.6) * wObj.moveMult * (match.isADS ? 0.55 : 1.0);
+
+        const forward = new THREE.Vector3(-Math.sin(match.yaw), 0, -Math.cos(match.yaw));
+        const right = new THREE.Vector3(Math.cos(match.yaw), 0, -Math.sin(match.yaw));
+        const wishDir = new THREE.Vector3();
+
+        if (match.keys['KeyW']) wishDir.add(forward);
+        if (match.keys['KeyS']) wishDir.sub(forward);
+        if (match.keys['KeyD']) wishDir.add(right);
+        if (match.keys['KeyA']) wishDir.sub(right);
+        if (wishDir.lengthSq() > 0) wishDir.normalize();
+
+        match.pos.x += wishDir.x * moveSpeed * dt;
+        match.pos.z += wishDir.z * moveSpeed * dt;
+
+        if (match.keys['Space'] && match.onGround) {
+          match.vel.y = 8.8;
+          match.onGround = false;
+        }
+        match.vel.y -= 22.0 * dt;
+        match.pos.y += match.vel.y * dt;
+
+        let groundHeight = 1.8;
+        const pRadius = 0.55;
+
+        for (const box of mapColliders) {
+          const insideX = match.pos.x + pRadius > box.minX && match.pos.x - pRadius < box.maxX;
+          const insideZ = match.pos.z + pRadius > box.minZ && match.pos.z - pRadius < box.maxZ;
+          if (insideX && insideZ) {
+            if (box.isRamp) {
+              const ratio = box.rampDir === 'x+'
+                ? (match.pos.x - box.minX) / (box.maxX - box.minX)
+                : (box.maxX - match.pos.x) / (box.maxX - box.minX);
+              groundHeight = Math.max(groundHeight, 1.8 + Math.max(0, Math.min(1, ratio)) * box.maxY);
+            } else if (match.pos.y - 1.8 >= box.maxY - 0.35) {
+              groundHeight = Math.max(groundHeight, box.maxY + 1.8);
+            } else if (match.pos.y - 1.8 < box.maxY) {
+              const oL = (match.pos.x + pRadius) - box.minX;
+              const oR = box.maxX - (match.pos.x - pRadius);
+              const oT = (match.pos.z + pRadius) - box.minZ;
+              const oB = box.maxZ - (match.pos.z - pRadius);
+              const minO = Math.min(oL, oR, oT, oB);
+              if (minO === oL) match.pos.x = box.minX - pRadius;
+              else if (minO === oR) match.pos.x = box.maxX + pRadius;
+              else if (minO === oT) match.pos.z = box.minZ - pRadius;
+              else if (minO === oB) match.pos.z = box.maxZ + pRadius;
+            }
+          }
+        }
+
+        if (match.pos.y <= groundHeight) {
+          match.pos.y = groundHeight;
+          match.vel.y = 0;
+          match.onGround = true;
+        }
+
+        // 同步玩家虛擬座標供紅隊 AI 偵測
+        const pUnit = combatants.find(c => c.isPlayer);
+        if (pUnit) pUnit.group.position.set(match.pos.x, match.pos.y - 1.8, match.pos.z);
+
+        combatCamera.position.copy(match.pos);
+        combatCamera.quaternion.setFromEuler(new THREE.Euler(match.pitch, match.yaw, 0, 'YXZ'));
+
+        if (fpWeaponGroup && !match.isReloading) {
+          const isMoving = wishDir.lengthSq() > 0.01 && match.onGround;
+          if (isMoving) match.bobTimer += dt * (isSprint ? 13 : 9);
+          const bobX = isMoving ? Math.cos(match.bobTimer) * 0.012 : 0;
+          const bobY = isMoving ? Math.abs(Math.sin(match.bobTimer)) * 0.014 : 0;
+          fpWeaponGroup.position.set((match.isADS ? 0.0 : 0.32) + bobX, (match.isADS ? -0.19 : -0.28) - bobY, -0.52 + match.recoilOffset);
+        }
+
+        const spreadPx = (wishDir.lengthSq() > 0 ? 18 : 10) + match.recoilOffset * 120;
+        document.getElementById('ch-top').style.transform = `translateY(-${spreadPx}px)`;
+        document.getElementById('ch-bottom').style.transform = `translateY(${spreadPx}px)`;
+        document.getElementById('ch-left').style.transform = `translateX(-${spreadPx}px)`;
+        document.getElementById('ch-right').style.transform = `translateX(${spreadPx}px)`;
+      }
+
+      // 5v5 AI 隊友與 AI 敵軍智能對戰狀態機 (巡邏 / 掩護側移 / 互相交火)
+      if (match.mode === 'tdm_5v5' || match.mode === 'snd_5v5') {
+        combatants.forEach((unit, idx) => {
+          if (unit.isPlayer) return;
+
+          // 團隊死鬥自動重生
+          if (!unit.alive) {
+            if (match.mode === 'tdm_5v5') {
+              unit.respawnTimer -= dt;
+              if (unit.respawnTimer <= 0) spawnUnitAtBase(unit, idx % 5);
+            }
+            return;
+          }
+
+          // 尋找最近的敵對陣營目標
+          const enemiesOfUnit = combatants.filter(other => other.team !== unit.team && other.alive);
+          if (enemiesOfUnit.length === 0) return;
+
+          let nearest = enemiesOfUnit[0];
+          let minDist = unit.group.position.distanceTo(nearest.group.position);
+          for (let i = 1; i < enemiesOfUnit.length; i++) {
+            const d = unit.group.position.distanceTo(enemiesOfUnit[i].group.position);
+            if (d < minDist) {
+              minDist = d;
+              nearest = enemiesOfUnit[i];
+            }
+          }
+
+          // 面向目標
+          unit.group.lookAt(nearest.group.position.x, unit.group.position.y, nearest.group.position.z);
+
+          // 戰術走位：距離遠時向戰場中央推進，距離近時左右橫移閃避
+          unit.aiTimer -= dt;
+          if (unit.aiTimer <= 0) {
+            unit.aiTimer = 1.2 + Math.random() * 1.5;
+            unit.strafeDir *= -1;
+          }
+
+          const toTarget = new THREE.Vector3().subVectors(nearest.group.position, unit.group.position);
+          toTarget.y = 0;
+          if (toTarget.lengthSq() > 0.01) toTarget.normalize();
+          const sideVec = new THREE.Vector3(-toTarget.z, 0, toTarget.x);
+
+          const moveStep = new THREE.Vector3();
+          if (minDist > 16) {
+            moveStep.addScaledVector(toTarget, 5.2 * dt);
+          } else if (minDist < 7) {
+            moveStep.addScaledVector(toTarget, -3.2 * dt);
+          }
+          moveStep.addScaledVector(sideVec, unit.strafeDir * 3.8 * dt);
+
+          const nextX = unit.group.position.x + moveStep.x;
+          const nextZ = unit.group.position.z + moveStep.z;
+          if (Math.abs(nextX) < 42 && Math.abs(nextZ) < 42) {
+            unit.group.position.x = nextX;
+            unit.group.position.z = nextZ;
+          }
+
+          // AI 射擊交火 (射出可見陣營雷射光束並對敵方造成傷害)
+          unit.fireCooldown -= dt;
+          if (unit.fireCooldown <= 0 && minDist < 48) {
+            unit.fireCooldown = 0.65 + Math.random() * 0.65;
+            const startPos = unit.group.position.clone().add(new THREE.Vector3(0, 1.35, 0));
+            const targetPos = nearest.isPlayer
+              ? match.pos.clone().add(new THREE.Vector3(0, -0.35, 0))
+              : nearest.group.position.clone().add(new THREE.Vector3(0, 1.25, 0));
+
+            // 加入適量散射，維持公平且緊張的交火節奏
+            const spread = new THREE.Vector3(
+              (Math.random() - 0.5) * 1.4,
+              (Math.random() - 0.5) * 1.1,
+              (Math.random() - 0.5) * 1.4
+            );
+            const endPos = targetPos.clone().add(spread);
+            const beamColor = unit.team === 'blue' ? 0x38bdf8 : 0xf43f5e;
+            spawnLaserTracer(startPos, endPos, beamColor);
+
+            // 命中率檢定 (約 42% 命中)
+            if (Math.random() < 0.42) {
+              const aiDmg = nearest.isPlayer ? 11 : 18;
+              applyDamageToUnit(nearest, aiDmg, unit, false);
+            }
+          }
+        });
+      } else {
+        // 靶場與生存模式目標移動
+        if (match.mode === 'aim_trainer') {
+          match.timeLeft -= dt;
+          if (match.timeLeft <= 0) {
+            match.timeLeft = 0;
+            finishMatch(true, false);
+            return;
+          }
+        }
+        pveEnemies.forEach(en => {
+          if (!en.alive) return;
+          en.group.lookAt(match.pos.x, 0, match.pos.z);
+          en.group.position.x += en.strafeDir * 4.5 * dt;
+          if (Math.abs(en.group.position.x) > 34) en.strafeDir *= -1;
+        });
+        if (match.mode === 'survival' && pveEnemies.every(e => !e.alive)) {
+          pveEnemies.forEach(e => combatScene.remove(e.group));
+          pveEnemies = [];
+          match.wave++;
+          showToast(`🌊 波次晉升！第 ${match.wave} 波敵軍來襲！`, 'gold');
+          spawnPveTargets();
+        }
+      }
+
+      // 雷射光束淡出
+      for (let i = tracerLines.length - 1; i >= 0; i--) {
+        const tr = tracerLines[i];
+        tr.life -= dt;
+        tr.line.material.opacity = Math.max(0, tr.life * 11);
+        if (tr.life <= 0) {
+          combatScene.remove(tr.line);
+          tracerLines.splice(i, 1);
+        }
+      }
+
+      updateCombatHUD();
+    }
+
+    // =========================================================================
+    // 10. 啟動初始化
+    // =========================================================================
+    window.onload = function () {
+      initThreeEngine();
+      refreshAllUI();
+      animate(performance.now());
+    };
+  </script>
+</body>
+</html>
